@@ -63,6 +63,208 @@
 #include "utils.h"
 #include "utlist.h"
 
+// Constants
+uint8_t ICMPCODE_NA = 0x04; // When ICMPCODE does not exist for this type and isn't needed
+// Declaration of helper function
+int arp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame);
+int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame);
+int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_type, uint8_t icmp_code);
+
+
+// Helper functions
+int arp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
+{
+    /* Accessing an ARP message */ 
+    arp_packet_t* arp = (arp_packet_t*) (frame->raw + sizeof(ethhdr_t));
+    ethhdr_t *ethhdr = (ethhdr_t *)frame->raw;
+
+    //chirouter_arpcache_entry_t *entry = chirouter_arp_cache_lookup(ctx, &arp->target_ip);
+    
+    // check arp->opcode for request or reply
+    uint16_t opcode = htons(arp->op); //check htons
+    if (opcode == ARP_OP_REQUEST)
+    {
+        // if (entry == NULL)
+        // {
+        //     // ignore for now, this will have to do with cache lookups later
+        // }
+        // else
+        // {
+
+        // }
+        
+
+        // send ARP reply:
+        // make a new frame
+        ethernet_frame_t *reply_frame = calloc(1,sizeof(ethernet_frame_t));
+        reply_frame->length = sizeof(ethhdr_t) + sizeof(arp_packet_t);
+        reply_frame->raw = calloc(1, reply_frame->length);
+        ethhdr_t *reply_ethhdr = (ethhdr_t *)reply_frame->raw;
+        arp_packet_t *reply_arp = (arp_packet_t *)(reply_frame->raw + sizeof(ethhdr_t));
+
+        // fill in ethhdr
+        memcpy(reply_ethhdr->dst, ethhdr->src, 6);
+        memcpy(reply_ethhdr->src, frame->in_interface->mac, 6);
+        reply_ethhdr->type = htons(ETHERTYPE_ARP);
+
+        // fill in arp
+        reply_arp->hrd = htons(ARP_HRD_ETHERNET);
+        reply_arp->pro = htons(ETHERTYPE_IP);
+        reply_arp->hln = 6;
+        reply_arp->pln = 4;
+        reply_arp->op = htons(ARP_OP_REPLY);
+        // ...
+
+        // send frame
+        chirouter_send_frame(ctx, frame->in_interface, reply_frame->raw, reply_frame->length);
+    }
+    else if (opcode == ARP_OP_REPLY)
+    {
+        // add to ARP cache
+        pthread_mutex_lock(&ctx->lock_arp);
+        chirouter_arpcache_entry_t *entry = calloc(1, sizeof(chirouter_arpcache_entry_t));
+        /// ... TODO
+
+        pthread_mutex_unlock(&ctx->lock_arp);
+
+        // forward withheld frames:
+        //TODO 
+    }
+}
+
+int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
+{
+    // router interface from ctx:
+    chirouter_interface_t *router_interface = ctx->interfaces;
+    // check if the frame is for the router
+
+    ethhdr_t *ethhdr = (ethhdr_t *)frame->raw;
+    uint8_t *frame_dest = ethhdr->dst;
+
+    if (1) // TODO: fix the condition so it properly checks the frame
+    {
+        // the dest frame matches the interface is was received on
+
+        // check IP header
+        iphdr_t *iphdr = (iphdr_t *)(frame->raw + sizeof(ethhdr_t));
+        uint16_t iphdr_len = iphdr->ihl * 4;
+        uint16_t iphdr_checksum = iphdr->cksum;
+        uint16_t iphdr_id = htons(iphdr->id);
+        uint16_t iphdr_flags = htons(iphdr->off);
+        uint8_t iphdr_ttl = iphdr->ttl;
+        uint8_t iphdr_protocol = iphdr->proto;
+        //struct in_addr iphdr_src = iphdr->src;
+        //struct in_addr iphdr_dst = iphdr->dst;
+
+        // check TTL
+        if (iphdr_ttl == 0)
+        {
+            icmp_handler(ctx, frame, ICMPTYPE_TIME_EXCEEDED, ICMPCODE_NA);
+        }
+
+        // check protocol
+        if (iphdr_protocol == IPPROTO_ICMP)
+        {
+            // check if request or reply
+            icmp_handler(ctx, frame, ICMPTYPE_ECHO_REPLY, ICMPCODE_NA);
+        }
+        else if (iphdr_protocol == IPPROTO_TCP || IPPROTO_UDP)
+        {
+            icmp_handler(ctx, frame, ICMPTYPE_DEST_UNREACHABLE, ICMPCODE_DEST_PORT_UNREACHABLE);
+        }
+        else
+        {
+            icmp_handler(ctx, frame, ICMPTYPE_DEST_UNREACHABLE, ICMPCODE_DEST_PROTOCOL_UNREACHABLE);
+        }
+    } else {
+        // check if the frame is for another host, either in the same subnet or not:
+        // 1: check if the frame's dest ip matches one of the ip addresses of the router
+        int dest_found = 0;
+        int idx = 0;
+        while (idx < ctx->num_interfaces)
+        {
+            if (1) //frame_dest == ctx->interfaces[idx].ip) // built-in func for comparison?
+            {
+                dest_found = 1;
+                icmp_handler(ctx, frame, ICMPTYPE_DEST_UNREACHABLE, ICMPCODE_DEST_HOST_UNREACHABLE);
+                break;
+            }
+            idx++;
+        }
+        // 2: try to forward the frame
+        if (!dest_found)
+        {   
+            int route_found = 0;
+            chirouter_rtable_entry_t entry;
+            idx = 0;
+            while (idx < ctx->num_rtable_entries)
+            {
+                entry = ctx->routing_table[idx];
+
+                // handle longest prefix matching for multiple mask matches 
+
+                idx++;
+            }
+            if (!route_found)
+            {
+                icmp_handler(ctx, frame, ICMPTYPE_DEST_UNREACHABLE, ICMPCODE_DEST_HOST_UNREACHABLE);
+            }
+        }
+    }
+    return 0;
+
+}
+
+int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_type, uint8_t icmp_code)
+{
+    // get needed info from the frame 
+    iphdr_t *iphdr = (iphdr_t *)(frame->raw + sizeof(ethhdr_t));
+    uint8_t iphdr_len = iphdr->ihl * 4;
+    //uint16_t iphdr_len = htons(iphdr->tot_len);
+    uint16_t iphdr_id = htons(iphdr->id);
+    uint16_t iphdr_off = htons(iphdr->off);
+    uint8_t iphdr_ttl = iphdr->ttl;
+    uint8_t iphdr_protocol = iphdr->proto;
+    //struct in_addr iphdr_src = iphdr->src;
+    //struct in_addr iphdr_dst = iphdr->dst;
+
+    // create the icmp_packet_t struct
+    icmp_packet_t *icmp_to_send = (icmp_packet_t *)(frame->raw + sizeof(ethhdr_t) + iphdr_len);
+    icmp_to_send->type = icmp_type;
+    if (icmp_code != ICMPCODE_NA)
+    {
+        // set the code as uint8_t
+        icmp_to_send->code = (uint8_t)icmp_code;
+    }
+    //icmp_to_send->chksum = 0;
+    //icmp_to_send->chksum = checksum((uint16_t *)icmp_to_send, iphdr_len - sizeof(iphdr_t));
+
+    if (icmp_type == ICMPTYPE_ECHO_REQUEST)
+    {
+
+    }
+    else if (icmp_type == ICMPTYPE_ECHO_REPLY)
+    {
+        // ignore
+    }
+    else if (icmp_type == ICMPTYPE_DEST_UNREACHABLE)
+    {
+        // set up icmp_dest_unreach_t struct
+
+    }
+    else if (icmp_type == ICMPTYPE_TIME_EXCEEDED)
+    {
+        // set up icmp_time_exceeded_t struct
+
+    }
+    else
+    {
+        // ignore
+    }
+
+    // do stuff with the icmp packet...
+    
+}
 
 /*
  * chirouter_process_ethernet_frame - Process a single inbound Ethernet frame
@@ -102,6 +304,26 @@
 int chirouter_process_ethernet_frame(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
 {
     /* Your code goes here */
+
+    // Eventually make helper functions for ARP msg, ICMP msg, IP msg, etc.
+
+    // use chirouter_send_ethernet_frame to send frames in this function
+
+    ethhdr_t *ethhdr = (ethhdr_t *)frame->raw;
+    uint16_t ethertype = htons(ethhdr->type); //maybe ntohs here 
+
+    if (ethertype == ETHERTYPE_ARP)
+    {
+        arp_handler(ctx, frame);
+    }
+    else if (ethertype == ETHERTYPE_IP || ETHERTYPE_IPV6)
+    {
+        ip_handler(ctx, frame);
+    }
+    else
+    {
+        
+    }
 
     return 0;
 }
