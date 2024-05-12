@@ -303,7 +303,23 @@ int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_typ
  */
 int chirouter_process_ethernet_frame(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
 {
-    /* Your code goes here */
+    /*
+        We will begin by getting all of the heders extracted,
+        so that we can use them later as needed.
+    */
+    
+    /* Accessing the Ethernet header */
+    ethhdr_t* hdr = (ethhdr_t*) frame->raw;
+
+    /* Accessing the IP header */
+    iphdr_t* ip_hdr = (iphdr_t*) (frame->raw + sizeof(ethhdr_t));
+
+    /* Accessing an ARP message */
+    arp_packet_t* arp = (arp_packet_t*) (frame->raw + sizeof(ethhdr_t));
+
+    /* Accessing an ICMP message */
+    icmp_packet_t* icmp = (icmp_packet_t*) (frame->raw + sizeof(ethhdr_t) + sizeof(iphdr_t));
+
 
     // Eventually make helper functions for ARP msg, ICMP msg, IP msg, etc.
 
