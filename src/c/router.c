@@ -126,31 +126,16 @@ int arp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
 
         // Step 1: check if the request is for the router
         uint32_t tpa = arp->tpa; 
-        chirouter_interface_t* interface; // store the interface pointer if the router has the target IP
+        uint32_t ip = inet_addr(inet_ntoa(frame->in_interface->ip));
 
-        for (int i = 0; i < ctx->num_rtable_entries; i++)
-        {
-            interface = &ctx->interfaces[i];
-            uint32_t ip = inet_addr(inet_ntoa(interface->ip));
-            // compare the target IP with the router's IP
-            if (tpa == ip)
-            {
-                break;
-            }
-
-            interface = NULL;
-        }
-
-        if(interface == NULL)
+        if(tpa != ip)
         {
             chilog(DEBUG, "Interface not found");
         }
         else
         {
            // For now we will just log that we have found the interface
-            chilog(DEBUG, "Found the interface");
-            chilog(DEBUG, "Interface: %s", interface->name);
-            chilog(DEBUG, "Interface IP: %s", inet_ntoa(interface->ip));
+            chilog(DEBUG, "This is for us");
 
             // make a new frame
             ethernet_frame_t *reply_frame = calloc(1,sizeof(ethernet_frame_t));
@@ -213,7 +198,7 @@ int arp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
         // // ...
 
         // send frame
-        chirouter_send_frame(ctx, frame->in_interface, reply_frame->raw, reply_frame->length);
+        // chirouter_send_frame(ctx, frame->in_interface, reply_frame->raw, reply_frame->length);
     }
     else if (opcode == ARP_OP_REPLY)
     {
