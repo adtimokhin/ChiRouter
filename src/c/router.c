@@ -66,8 +66,7 @@
 // Constants
 uint8_t ICMPCODE_NA = 0x04; // When ICMPCODE does not exist for this type and isn't needed
 
-// Helper functions
-
+// Helper function declaration
 /*
  *   Handles ARP messages
  *   The frame must be an ARP request.
@@ -76,6 +75,33 @@ uint8_t ICMPCODE_NA = 0x04; // When ICMPCODE does not exist for this type and is
  *   ctx: chirouter context
  *   frame: ethernet frame`
  */
+int arp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame);
+
+/*
+ *   Handles IP messages
+ *   The frame must be an IP message.
+ *
+ *   Parameters:
+ *   ctx: chirouter context
+ *   frame: ethernet frame
+ */
+int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame);
+
+/*
+ *   Handles ICMP messages
+ *   The frame must be an ICMP message.
+ *
+ *   Parameters:
+ *   ctx: chirouter context
+ *   frame: ethernet frame
+ *   icmp_type: type of ICMP message
+ *   icmp_code: code of ICMP message
+ */
+int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_type, uint8_t icmp_code);
+
+
+
+// Helper functions
 int arp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
 {
     /* Accessing an ARP message */ 
@@ -134,16 +160,10 @@ int arp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
         // forward withheld frames:
         //TODO:
     }
+
+    return 0; // TODO: Replace dummy return value with a meaningful one
 }
 
-/*
- *   Handles IP messages
- *   The frame must be an IP message.
- *
- *   Parameters:
- *  ctx: chirouter context
- *   frame: ethernet frame
- */
 int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
 {
     // router interface from ctx:
@@ -180,7 +200,7 @@ int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
             // check if request or reply
             icmp_handler(ctx, frame, ICMPTYPE_ECHO_REPLY, ICMPCODE_NA);
         }
-        else if (iphdr_protocol == IPPROTO_TCP || IPPROTO_UDP)
+        else if (iphdr_protocol == IPPROTO_TCP ||iphdr_protocol == IPPROTO_UDP)
         {
             icmp_handler(ctx, frame, ICMPTYPE_DEST_UNREACHABLE, ICMPCODE_DEST_PORT_UNREACHABLE);
         }
@@ -223,20 +243,10 @@ int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
             }
         }
     }
-    return 0;
 
+    return 0;
 }
 
-/*
- *   Handles ICMP messages
- *   The frame must be an ICMP message.
- *
- *   Parameters:
- *   ctx: chirouter context
- *   frame: ethernet frame
- *   icmp_type: type of ICMP message
- *   icmp_code: code of ICMP message
- */
 int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_type, uint8_t icmp_code)
 {
     // get needed info from the frame 
@@ -286,6 +296,7 @@ int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_typ
 
     // do stuff with the icmp packet...
     
+    return 0; // TODO: Replace dummy return value with a meaningful one
 }
 
 /*
@@ -354,7 +365,7 @@ int chirouter_process_ethernet_frame(chirouter_ctx_t *ctx, ethernet_frame_t *fra
     {
         arp_handler(ctx, frame);
     }
-    else if (ethertype == ETHERTYPE_IP || ETHERTYPE_IPV6)
+    else if (ethertype == ETHERTYPE_IP || ethertype == ETHERTYPE_IPV6)
     {
         ip_handler(ctx, frame);
     }
