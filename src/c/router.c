@@ -65,13 +65,17 @@
 
 // Constants
 uint8_t ICMPCODE_NA = 0x04; // When ICMPCODE does not exist for this type and isn't needed
-// Declaration of helper function
-int arp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame);
-int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame);
-int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_type, uint8_t icmp_code);
-
 
 // Helper functions
+
+/*
+ *   Handles ARP messages
+ *   The frame must be an ARP request.
+ *
+ *   Parameters:
+ *   ctx: chirouter context
+ *   frame: ethernet frame`
+ */
 int arp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
 {
     /* Accessing an ARP message */ 
@@ -128,10 +132,18 @@ int arp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
         pthread_mutex_unlock(&ctx->lock_arp);
 
         // forward withheld frames:
-        //TODO 
+        //TODO:
     }
 }
 
+/*
+ *   Handles IP messages
+ *   The frame must be an IP message.
+ *
+ *   Parameters:
+ *  ctx: chirouter context
+ *   frame: ethernet frame
+ */
 int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
 {
     // router interface from ctx:
@@ -215,6 +227,16 @@ int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
 
 }
 
+/*
+ *   Handles ICMP messages
+ *   The frame must be an ICMP message.
+ *
+ *   Parameters:
+ *   ctx: chirouter context
+ *   frame: ethernet frame
+ *   icmp_type: type of ICMP message
+ *   icmp_code: code of ICMP message
+ */
 int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_type, uint8_t icmp_code)
 {
     // get needed info from the frame 
