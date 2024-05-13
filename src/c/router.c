@@ -104,6 +104,10 @@ int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_typ
 // Helper functions
 int arp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
 {
+
+    // logging for debugging
+    chilog(DEBUG, "ARP handler called");
+
     /* Accessing an ARP message */ 
     arp_packet_t* arp = (arp_packet_t*) (frame->raw + sizeof(ethhdr_t));
     ethhdr_t *ethhdr = (ethhdr_t *)frame->raw;
@@ -336,6 +340,8 @@ int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_typ
  */
 int chirouter_process_ethernet_frame(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
 {
+
+    chilog(DEBUG, "----------------------------------- Processing Ethernet frame -----------------------------------");
     /*
         We will begin by getting all of the heders extracted,
         so that we can use them later as needed.
@@ -363,16 +369,28 @@ int chirouter_process_ethernet_frame(chirouter_ctx_t *ctx, ethernet_frame_t *fra
 
     if (ethertype == ETHERTYPE_ARP)
     {
+        // Logging the arp frame
+        chilog(DEBUG, "Processing incoming ARP frame");
+        chilog_arp(DEBUG, arp, LOG_INBOUND);
+
         arp_handler(ctx, frame);
     }
     else if (ethertype == ETHERTYPE_IP || ethertype == ETHERTYPE_IPV6)
     {
+        // Logging the ip frame
+        chilog(DEBUG, "Processing incoming IP frame");
+        chilog_ip(DEBUG, ip_hdr, LOG_INBOUND);
+
         ip_handler(ctx, frame);
     }
     else
     {
-        
+        // TODO: Add logging for unknown ethertype and ICMP frames
+        chilog(DEBUG, "We do not support these frames");        
     }
+
+
+    chilog(DEBUG, "-------------------------------------------------------------------------------------------------");
 
     return 0;
 }
