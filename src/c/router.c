@@ -122,32 +122,95 @@ int arp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
         // {
         //     // ignore for now, this will have to do with cache lookups later
         // }
-        // else
-        // {
-
-        // }
         
+
+        // Step 1: check if the request is for the router
+        uint32_t tpa = arp->tpa; 
+        chirouter_interface_t* interface; // store the interface pointer if the router has the target IP
+
+        for (int i = 0; i < ctx->num_rtable_entries; i++)
+        {
+            interface = &ctx->interfaces[i];
+            uint32_t ip = inet_addr(inet_ntoa(interface->ip));
+            // compare the target IP with the router's IP
+            if (tpa == ip)
+            {
+                break;
+            }
+
+            interface = NULL;
+        }
+
+        if(interface == NULL)
+        {
+            chilog(DEBUG, "Interface not found");
+        }
+        else
+        {
+           // For now we will just log that we have found the interface
+            chilog(DEBUG, "Found the interface");
+            chilog(DEBUG, "Interface: %s", interface->name);
+            chilog(DEBUG, "Interface IP: %s", inet_ntoa(interface->ip));
+
+            // make a new frame
+            ethernet_frame_t *reply_frame = calloc(1,sizeof(ethernet_frame_t));
+            reply_frame->length = sizeof(ethhdr_t) + sizeof(arp_packet_t);
+            reply_frame->raw = calloc(1, reply_frame->length);
+            ethhdr_t *reply_ethhdr = (ethhdr_t *)reply_frame->raw;
+            arp_packet_t *reply_arp = (arp_packet_t *)(reply_frame->raw + sizeof(ethhdr_t));
+
+            // fill in ethhdr
+            memcpy(reply_ethhdr->dst, ethhdr->src, 6);
+            memcpy(reply_ethhdr->src, frame->in_interface->mac, 6);
+            reply_ethhdr->type = htons(ETHERTYPE_ARP);
+
+            // fill in arp
+            reply_arp->hrd = htons(ARP_HRD_ETHERNET);
+            reply_arp->pro = htons(ETHERTYPE_IP);
+            reply_arp->hln = 6;
+            reply_arp->pln = 4;
+            reply_arp->op = htons(ARP_OP_REPLY);
+            memcpy(reply_arp->sha, frame->in_interface->mac , 6);
+            memcpy(reply_arp->tha, arp->sha , 6);
+            reply_arp->spa = inet_addr(inet_ntoa(frame->in_interface->ip));
+            reply_arp->tpa = arp->spa;
+            
+            // chilog_arp(DEBUG, reply_arp, LOG_OUTBOUND);
+
+            // Send the frame
+            chirouter_send_frame(ctx, frame->in_interface, reply_frame->raw, reply_frame->length);
+
+            return 0;
+        }
+        
+
+        // Step 2: if not, check if the request is for another host in the same subnet
+        // Step 3: if not, try to forward the request
+        // Step 4: if not, send an ICMP message
+        
+
+        // Luke, thanks for the code! It saved me counltess hours of figuring out how to send frames.
 
         // send ARP reply:
         // make a new frame
-        ethernet_frame_t *reply_frame = calloc(1,sizeof(ethernet_frame_t));
-        reply_frame->length = sizeof(ethhdr_t) + sizeof(arp_packet_t);
-        reply_frame->raw = calloc(1, reply_frame->length);
-        ethhdr_t *reply_ethhdr = (ethhdr_t *)reply_frame->raw;
-        arp_packet_t *reply_arp = (arp_packet_t *)(reply_frame->raw + sizeof(ethhdr_t));
+        // ethernet_frame_t *reply_frame = calloc(1,sizeof(ethernet_frame_t));
+        // reply_frame->length = sizeof(ethhdr_t) + sizeof(arp_packet_t);
+        // reply_frame->raw = calloc(1, reply_frame->length);
+        // ethhdr_t *reply_ethhdr = (ethhdr_t *)reply_frame->raw;
+        // arp_packet_t *reply_arp = (arp_packet_t *)(reply_frame->raw + sizeof(ethhdr_t));
 
-        // fill in ethhdr
-        memcpy(reply_ethhdr->dst, ethhdr->src, 6);
-        memcpy(reply_ethhdr->src, frame->in_interface->mac, 6);
-        reply_ethhdr->type = htons(ETHERTYPE_ARP);
+        // // fill in ethhdr
+        // memcpy(reply_ethhdr->dst, ethhdr->src, 6);
+        // memcpy(reply_ethhdr->src, frame->in_interface->mac, 6);
+        // reply_ethhdr->type = htons(ETHERTYPE_ARP);
 
-        // fill in arp
-        reply_arp->hrd = htons(ARP_HRD_ETHERNET);
-        reply_arp->pro = htons(ETHERTYPE_IP);
-        reply_arp->hln = 6;
-        reply_arp->pln = 4;
-        reply_arp->op = htons(ARP_OP_REPLY);
-        // ...
+        // // fill in arp
+        // reply_arp->hrd = htons(ARP_HRD_ETHERNET);
+        // reply_arp->pro = htons(ETHERTYPE_IP);
+        // reply_arp->hln = 6;
+        // reply_arp->pln = 4;
+        // reply_arp->op = htons(ARP_OP_REPLY);
+        // // ...
 
         // send frame
         chirouter_send_frame(ctx, frame->in_interface, reply_frame->raw, reply_frame->length);
@@ -157,7 +220,7 @@ int arp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
         // add to ARP cache
         pthread_mutex_lock(&ctx->lock_arp);
         chirouter_arpcache_entry_t *entry = calloc(1, sizeof(chirouter_arpcache_entry_t));
-        /// ... TODO
+        /// ... TODO:
 
         pthread_mutex_unlock(&ctx->lock_arp);
 
