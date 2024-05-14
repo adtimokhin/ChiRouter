@@ -160,7 +160,8 @@ int arp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
             reply_arp->spa = inet_addr(inet_ntoa(frame->in_interface->ip));
             reply_arp->tpa = arp->spa;
             
-            // chilog_arp(DEBUG, reply_arp, LOG_OUTBOUND);
+            // Am I cooking or did I burn the entire kitchen down?:
+            chilog_arp(DEBUG, reply_arp, LOG_OUTBOUND);
 
             // Send the frame
             chirouter_send_frame(ctx, frame->in_interface, reply_frame->raw, reply_frame->length);
@@ -205,12 +206,32 @@ int arp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
         // add to ARP cache
         pthread_mutex_lock(&ctx->lock_arp);
         chirouter_arpcache_entry_t *entry = calloc(1, sizeof(chirouter_arpcache_entry_t));
-        /// ... TODO:
+        // get the ip and mac from the arp packet
+        // miust case the ip which is uint32_t to a struct in_addr
+        struct in_addr sender_ip = {arp->spa};
+        chirouter_arp_cache_add(ctx, &sender_ip, arp->sha);
+        // check if there are any pending requests for this ip
+        // if so, forward the withheld frames
+        chirouter_pending_arp_req_t *pending_req = chirouter_arp_pending_req_lookup(ctx, &sender_ip);
+        if (pending_req != NULL)
+        {
+            // forward withheld frames for the pending request
+            withheld_frame_t *withheld_frame = pending_req->withheld_frames;
+            // withheld frames stored as a linked list inside of a pending_arp_req_t
+            // so must iterate through the list and send each frame until at a null frame (end of list)
+            while (withheld_frame != NULL)
+            {
+                // chirouter_send_frame(chirouter_ctx_t *ctx, chirouter_interface_t *iface, uint8_t *msg, size_t len);
+                chirouter_send_frame(ctx, pending_req->out_interface, withheld_frame->frame->raw, withheld_frame->frame->length);
+                withheld_frame = withheld_frame->next;
+            }
+            // remove the pending arp request from the pending arp request list
+            // (note: does free frames remove the frames from the list?)
+            chirouter_arp_pending_req_free_frames(pending_req);
+        }
 
         pthread_mutex_unlock(&ctx->lock_arp);
 
-        // forward withheld frames:
-        //TODO:
     }
 
     return 0; // TODO: Replace dummy return value with a meaningful one

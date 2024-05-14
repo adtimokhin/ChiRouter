@@ -264,6 +264,10 @@ typedef struct chirouter_ctx
  */
 int chirouter_send_frame(chirouter_ctx_t *ctx, chirouter_interface_t *iface, uint8_t *msg, size_t len);
 
+// Helper function definitions for router.c. (including here so can call in arp.c)
+int arp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame);
+int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame);
+int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_type, uint8_t icmp_code);
 
 /* Note: You should not call any of the functions below */
 
