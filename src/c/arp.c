@@ -112,6 +112,7 @@ int chirouter_arp_process_pending_req(chirouter_ctx_t *ctx, chirouter_pending_ar
     // Lock ARP Cache 
     pthread_mutex_lock(&ctx->lock_arp);
 
+
     if (pending_req->times_sent < 5)
     {
         // Send the request again
