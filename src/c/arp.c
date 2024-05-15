@@ -106,7 +106,73 @@ int chirouter_arp_process_pending_req(chirouter_ctx_t *ctx, chirouter_pending_ar
      * this function always return ARP_REQ_KEEP, but make sure you
      * return the correct return value when you implement this function */
 
-    return ARP_REQ_KEEP;
+
+    // Boolean saying keep or remove
+    int should_remove = 0;
+    // Lock ARP Cache 
+    pthread_mutex_lock(&ctx->lock_arp);
+
+    if (pending_req->times_sent < 5)
+    {
+        // Send the request again
+        pending_req->times_sent ++;
+        pending_req->last_sent = time(NULL); // should we be the ones handling this?
+
+        // Create an ARP request frame
+        ethernet_frame_t *frame = calloc(1, sizeof(ethernet_frame_t));
+        frame->raw = calloc(1, ETHER_HDR_LEN);
+        frame->length = ETHER_HDR_LEN;
+
+        struct arp_packet *arp_packet = (struct arp_packet *) frame->raw;
+        arp_packet->hrd = htons(ARP_HRD_ETHERNET);
+        arp_packet->pro = htons(ETHERTYPE_IP);
+        arp_packet->hln = 6; //check
+        arp_packet->pln = 4; //check
+        arp_packet->op = htons(ARP_OP_REQUEST);
+        memcpy(arp_packet->sha, pending_req->out_interface->mac, ETHER_ADDR_LEN);
+
+
+        // Retyping the pointers to the correct type
+        uint32_t req_tpa = pending_req->ip.s_addr;
+        uint32_t req_spa = pending_req->out_interface->ip.s_addr;
+
+        // Set the sender hardware address to the MAC address of the interface
+        memcpy(arp_packet->sha, pending_req->out_interface->mac, ETHER_ADDR_LEN);
+        // Set the sender protocol address to the IP address of the interface
+        arp_packet->spa = req_spa;
+        // Set the target hardware address to 0
+        memset(arp_packet->tha, 0, ETHER_ADDR_LEN);
+        // Set the target protocol address to the IP address we are looking for
+        arp_packet->tpa = req_tpa;
+
+        // Send the frame
+        chirouter_send_frame(ctx, pending_req->out_interface, frame->raw, frame->length);
+    }
+    else
+    {
+        should_remove = 1;
+        // For each withheld frame, pass it to the ICMP_helper 
+        // with parameters: ctx, frame, ICMP_TYPE_DEST_UNREACH, ICMP_CODE_DEST_UNREACH_HOST,
+        // chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_type, uint8_t icmp_code);
+        withheld_frame_t *elt, *tmp;
+        DL_FOREACH_SAFE(pending_req->withheld_frames, elt, tmp)
+        {
+            icmp_handler(ctx, elt->frame, ICMPTYPE_DEST_UNREACHABLE, ICMPCODE_DEST_HOST_UNREACHABLE);
+        }
+        chirouter_arp_pending_req_free_frames(pending_req);
+    }
+
+    // Unlock ARP Cache
+    pthread_mutex_unlock(&ctx->lock_arp);
+
+    if (should_remove)
+    {
+        return ARP_REQ_REMOVE;
+    }
+    else 
+    {
+        return ARP_REQ_KEEP;
+    }
 }
       
 
