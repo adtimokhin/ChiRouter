@@ -2,7 +2,7 @@ import re
 
 class SuccessfulPingLine:
 
-    RE = re.compile("(?P<bytes>[0-9]+) bytes from (?P<host>[0-9\.]+): icmp_seq=(?P<icmp_seq>[0-9]+) ttl=(?P<ttl>[0-9]+) time=(?P<time>[0-9\.]+) ms")
+    RE = re.compile(r"(?P<bytes>[0-9]+) bytes from (?P<host>[0-9\.]+): icmp_seq=(?P<icmp_seq>[0-9]+) ttl=(?P<ttl>[0-9]+) time=(?P<time>[0-9\.]+) ms")
 
     def __init__(self, line):
         m = SuccessfulPingLine.RE.match(line)
@@ -21,7 +21,7 @@ class SuccessfulPingLine:
 
 class FailedPingLine:
 
-    RE = re.compile("From (?P<error_source>[0-9\.]+) icmp_seq=(?P<icmp_seq>[0-9]+) (?P<reason>.*)")
+    RE = re.compile(r"From (?P<error_source>[0-9\.]+) icmp_seq=(?P<icmp_seq>[0-9]+) (?P<reason>.*)")
 
     def __init__(self, line):
         m = FailedPingLine.RE.match(line)
@@ -30,7 +30,7 @@ class FailedPingLine:
 
         self.error_source = m.group("error_source")
         self.icmp_seq = int(m.group("icmp_seq"))
-        self.reason = m.group("reason")
+        self.reason = m.group("reason").strip()
 
     def __str__(self):
         return f"From {self.error_source} icmp_seq={self.icmp_seq} {self.reason}"
@@ -38,7 +38,7 @@ class FailedPingLine:
 
 class StatsLine:
 
-    RE = re.compile("(?P<transmitted>[0-9]+) packets transmitted, (?P<received>[0-9]+) received, (?P<packet_loss_pct>[0-9\.]+)% packet loss, time (?P<time>[0-9\.]+)ms")
+    RE = re.compile(r"(?P<transmitted>[0-9]+) packets transmitted, (?P<received>[0-9]+) received, (?P<packet_loss_pct>[0-9\.]+)% packet loss, time (?P<time>[0-9\.]+)ms")
 
     def __init__(self, line):
         m = StatsLine.RE.match(line)
@@ -114,10 +114,10 @@ class Ping:
             f"Expected {num_expected} ICMP messages from {expected_source} " \
             f"but got {len(self.fail)} instead\n\n{self.output}"
 
-        for reply in self.success:
-            assert reply.host == expected_source, \
+        for reply in self.fail:
+            assert reply.error_source == expected_source, \
                 f"Expected ICMP message from {expected_source} " \
-                f"but got one from {reply.host} instead\n\n{self.output}"
+                f"but got one from {reply.error_source} instead\n\n{self.output}"
 
             assert reply.reason == expected_reason, \
                 f"Expected '{expected_reason}' ICMP message " \
