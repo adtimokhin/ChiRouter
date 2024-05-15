@@ -101,7 +101,8 @@ int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_typ
 
 
 
-// Helper functions
+// Helper functions (headers listed above)
+
 int arp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
 {
 
@@ -159,8 +160,7 @@ int arp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
             memcpy(reply_arp->tha, arp->sha , 6);
             reply_arp->spa = inet_addr(inet_ntoa(frame->in_interface->ip));
             reply_arp->tpa = arp->spa;
-            
-            // Am I cooking or did I burn the entire kitchen down?:
+
             chilog_arp(DEBUG, reply_arp, LOG_OUTBOUND);
 
             // Send the frame
@@ -195,12 +195,9 @@ int arp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
                 withheld_frame = withheld_frame->next;
             }
             // remove the pending arp request from the pending arp request list
-            // (note: does free frames remove the frames from the list?)
             chirouter_arp_pending_req_free_frames(pending_req);
         }
-
         pthread_mutex_unlock(&ctx->lock_arp);
-
     }
 
     return 0;
@@ -243,7 +240,6 @@ int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
     {
         chilog(DEBUG, "456 Equality condition: PASSED");
         // the dest frame matches the interface is was received on
-
 
         // check TTL
         if (iphdr_ttl == 1)
@@ -357,27 +353,34 @@ int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
 int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_type, uint8_t icmp_code)
 {
 
+    // define magic numbers
+    int VERSION = 4;
+    int IHL = 5;
+    int TTL = 64;
+    int TOS = 0;
+
     // Extract infromation from incoming frame
     ethhdr_t *income_ethhdr = (ethhdr_t *)frame->raw;
     iphdr_t *income_iphdr = (iphdr_t *)(frame->raw + sizeof(ethhdr_t));
     icmp_packet_t *income_icmp = (icmp_packet_t *)(frame->raw + sizeof(ethhdr_t) + sizeof(iphdr_t));
     
-    unsigned int incomming_payload_len = ntohs(income_iphdr->len) - sizeof(iphdr_t) - ICMP_HDR_SIZE;
+    unsigned int incoming_payload_len = ntohs(income_iphdr->len) - sizeof(iphdr_t) - ICMP_HDR_SIZE;
 
-    //unsigned long icmp_echo_size = (sizeof(uint8_t) * (MAX_ECHO_PAYLOAD + 2) + sizeof(uint16_t) * 3);
     // Manual crafting of sizes:
+    // (not currently used) unsigned long icmp_echo_size = (sizeof(uint8_t) * (MAX_ECHO_PAYLOAD + 2) + sizeof(uint16_t) * 3);
     unsigned long icmp_dest_unreachable_size = (sizeof(uint8_t) * (sizeof(iphdr_t) + 10) + sizeof(uint16_t) * 3);
     unsigned long icmp_time_exceeded_size = (sizeof(uint8_t) * (sizeof(iphdr_t) + 10) + sizeof(uint16_t) + sizeof(uint32_t));
 
     // Step 1: decide which type of ICMP message to send
     if(icmp_type == ICMPTYPE_ECHO_REPLY)
     {
+
         // Sending an echo reply
         chilog(DEBUG, "Sending ICMP ECHO REPLY");
 
         // Step 2: create a new ethernet frame to send
         ethernet_frame_t *send_frame = calloc(1, sizeof(ethernet_frame_t));
-        send_frame->length = sizeof(ethhdr_t) + sizeof(iphdr_t) + ICMP_HDR_SIZE + incomming_payload_len;
+        send_frame->length = sizeof(ethhdr_t) + sizeof(iphdr_t) + ICMP_HDR_SIZE + incoming_payload_len;
         send_frame->raw = calloc(1, send_frame->length);
 
         ethhdr_t *send_ethhdr = (ethhdr_t *)send_frame->raw;
@@ -392,13 +395,13 @@ int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_typ
 
 
         // Step 4: fill in iphdr
-        send_iphdr->version = 4;
-        send_iphdr->ihl = 5;
-        send_iphdr->tos = 0; // default value
+        send_iphdr->version = VERSION;
+        send_iphdr->ihl = IHL;
+        send_iphdr->tos = TOS; // default value
         send_iphdr->len = income_iphdr->len;
         send_iphdr->id = income_iphdr->id;
         send_iphdr->off = income_iphdr->off;
-        send_iphdr->ttl = 64; // default value
+        send_iphdr->ttl = TTL; // default value
         send_iphdr->proto = IPPROTO_ICMP;
         send_iphdr->cksum = 0;
         send_iphdr->src = income_iphdr->dst;
@@ -412,8 +415,8 @@ int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_typ
         send_icmp->chksum = 0;
         send_icmp->echo.identifier = income_icmp->echo.identifier;
         send_icmp->echo.seq_num = income_icmp->echo.seq_num;
-        memcpy(send_icmp->echo.payload, income_icmp->echo.payload, incomming_payload_len);
-        send_icmp->chksum = cksum((void *)send_icmp, (ICMP_HDR_SIZE + incomming_payload_len));
+        memcpy(send_icmp->echo.payload, income_icmp->echo.payload, incoming_payload_len);
+        send_icmp->chksum = cksum((void *)send_icmp, (ICMP_HDR_SIZE + incoming_payload_len));
 
 
         // Print the frame
@@ -450,13 +453,13 @@ int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_typ
 
 
         // Step 4: fill in iphdr
-        send_iphdr->version = 4;
-        send_iphdr->ihl = 5;
-        send_iphdr->tos = 0; // default value
+        send_iphdr->version = VERSION;
+        send_iphdr->ihl = IHL;
+        send_iphdr->tos = TOS;
         send_iphdr->len = htons(sizeof(iphdr_t) + icmp_dest_unreachable_size);
         send_iphdr->id = income_iphdr->id;
         send_iphdr->off = income_iphdr->off;
-        send_iphdr->ttl = 64; // default value
+        send_iphdr->ttl = TTL; // default value
         send_iphdr->proto = IPPROTO_ICMP;
         send_iphdr->cksum = 0;
         send_iphdr->src = income_iphdr->dst;
@@ -473,23 +476,15 @@ int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_typ
         memcpy(send_icmp->dest_unreachable.payload, income_iphdr, sizeof(iphdr_t) + 8);
         send_icmp->chksum = cksum((void *)send_icmp, (icmp_dest_unreachable_size)); // >
 
-
         // Print the frame
-        // chilog_ethernet(DEBUG, send_ethhdr, LOG_OUTBOUND);
         chilog_ip(DEBUG, send_iphdr, LOG_OUTBOUND);
         chilog_icmp(DEBUG, send_icmp, LOG_OUTBOUND);
-
 
         // Step 6: send the frame
         chirouter_send_frame(ctx, frame->in_interface, send_frame, send_frame_len);
     }
     else if (icmp_type == ICMPTYPE_TIME_EXCEEDED)
     {
-
-        // *************************************************************  
-        // | THIS IS PART OF THE CODE THAT DOES NOT BEHAVE AS EXPECTED | 
-        // ************************************************************* 
-
         // Sending a destination unreachable message
         chilog(DEBUG, "Sending ICMP TIME EXCEEDED");
 
@@ -510,13 +505,13 @@ int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_typ
 
 
         // Step 4: fill in iphdr
-        send_iphdr->version = 4;
-        send_iphdr->ihl = 5;
-        send_iphdr->tos = 0; // default value
+        send_iphdr->version = VERSION;
+        send_iphdr->ihl = IHL;
+        send_iphdr->tos = TOS; // default value
         send_iphdr->len = htons(sizeof(iphdr_t) + icmp_time_exceeded_size);
         send_iphdr->id = income_iphdr->id;
         send_iphdr->off = income_iphdr->off;
-        send_iphdr->ttl = 64; // default value
+        send_iphdr->ttl = TTL; // default value
         send_iphdr->proto = IPPROTO_ICMP;
         send_iphdr->cksum = 0;
         send_iphdr->src = income_iphdr->dst;
@@ -532,17 +527,10 @@ int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_typ
         memcpy(send_icmp->time_exceeded.payload, income_iphdr, sizeof(iphdr_t) + 8);
         send_icmp->chksum = cksum((void *)send_icmp, (icmp_time_exceeded_size)); // >
 
-        // send_icmp->echo.identifier = income_icmp->echo.identifier;
-        // send_icmp->echo.seq_num = income_icmp->echo.seq_num;
-        // memcpy(send_icmp->echo.payload, income_icmp->echo.payload, incomming_payload_len);
-        // send_icmp->chksum = cksum((void *)send_icmp, (ICMP_HDR_SIZE + 8 + 8));
-
-
         // Print the frame
         // chilog_ethernet(DEBUG, send_ethhdr, LOG_OUTBOUND);
         chilog_ip(DEBUG, send_iphdr, LOG_OUTBOUND);
         chilog_icmp(DEBUG, send_icmp, LOG_OUTBOUND);
-
 
         // Step 6: send the frame
         chirouter_send_frame(ctx, frame->in_interface, send_frame->raw, send_frame->length);

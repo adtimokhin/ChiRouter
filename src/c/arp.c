@@ -152,9 +152,6 @@ int chirouter_arp_process_pending_req(chirouter_ctx_t *ctx, chirouter_pending_ar
     else
     {
         should_remove = 1;
-        // For each withheld frame, pass it to the ICMP_helper 
-        // with parameters: ctx, frame, ICMP_TYPE_DEST_UNREACH, ICMP_CODE_DEST_UNREACH_HOST,
-        // chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_type, uint8_t icmp_code);
         withheld_frame_t *elt, *tmp;
         DL_FOREACH_SAFE(pending_req->withheld_frames, elt, tmp)
         {
