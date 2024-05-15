@@ -121,7 +121,7 @@ int chirouter_arp_process_pending_req(chirouter_ctx_t *ctx, chirouter_pending_ar
         // Create an ARP request frame
         ethernet_frame_t *frame = calloc(1, sizeof(ethernet_frame_t));
         frame->raw = calloc(1, ETHER_HDR_LEN);
-        frame->length = ETHER_HDR_LEN;
+        frame->length = ETHER_HDR_LEN; // is this correct? this is just the header
 
         struct arp_packet *arp_packet = (struct arp_packet *) frame->raw;
         arp_packet->hrd = htons(ARP_HRD_ETHERNET);
