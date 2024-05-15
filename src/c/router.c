@@ -293,17 +293,60 @@ int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
             int route_found = 0;
             chirouter_rtable_entry_t entry;
             idx = 0;
+            int largest_prefix_id = -1;
+            uint32_t largest_prefix = 0;
             while (idx < ctx->num_rtable_entries)
             {
                 entry = ctx->routing_table[idx];
 
-                // handle longest prefix matching for multiple mask matches 
+                //PRINT ALL DATA ABOUT THE ENTRY
+                chilog(DEBUG, "Entry %d", idx);
+                chilog(DEBUG, "Destination: %s", inet_ntoa(entry.dest));
+                chilog(DEBUG, "Mask: %s", inet_ntoa(entry.mask));
+                chilog(DEBUG, "Gateway: %s", inet_ntoa(entry.gw));
+                chilog(DEBUG, "Metric: %d", entry.metric);
+
+
+                // handle longest prefix matching for multiple mask matches
+
+                // check that the dest ip is in the subnet
+                uint32_t dest_ip = iphdr->dst;
+                uint32_t general_dest_address = entry.mask.s_addr & dest_ip;
+                
+                if (general_dest_address == entry.dest.s_addr)
+                {
+                    chilog(DEBUG, "Destination IP is in the subnet");
+                    // foward the frame using the gateway
+                    
+                    // count number of 1s in the mask
+                    int mask_ones = 0;
+                    uint32_t mask = entry.mask.s_addr;
+                    while (mask)
+                    {
+                        mask_ones += mask & 1;
+                        mask >>= 1;
+                    }
+
+                    // check if the mask is the largest prefix
+                    if (mask_ones > largest_prefix)
+                    {
+                        largest_prefix = mask_ones;
+                        largest_prefix_id = idx;
+                    }
+
+                    route_found = 1;
+                }
 
                 idx++;
             }
             if (!route_found)
             {
                 icmp_handler(ctx, frame, ICMPTYPE_DEST_UNREACHABLE, ICMPCODE_DEST_HOST_UNREACHABLE);
+            }else
+            {
+                chilog(DEBUG, "Forwarding frame to gateway");
+                chilog(DEBUG, "Largest prefix id: %d", largest_prefix_id);
+                
             }
         }
     }
