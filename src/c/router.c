@@ -218,22 +218,32 @@ int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
     // check if the frame is for the router
 
     ethhdr_t *ethhdr = (ethhdr_t *)frame->raw;
-    uint8_t *frame_dest = ethhdr->dst;
 
-    if (1) // TODO: fix the condition so it properly checks the frame
+    // check IP header
+    iphdr_t *iphdr = (iphdr_t *)(frame->raw + sizeof(ethhdr_t));
+    uint16_t iphdr_len = iphdr->ihl * 4;
+    uint16_t iphdr_checksum = iphdr->cksum;
+    uint16_t iphdr_id = htons(iphdr->id);
+    uint16_t iphdr_flags = htons(iphdr->off);
+    uint8_t iphdr_ttl = iphdr->ttl;
+    uint8_t iphdr_protocol = iphdr->proto;
+    //struct in_addr iphdr_src = iphdr->src;
+    //struct in_addr iphdr_dst = iphdr->dst;
+
+    uint32_t interface_ip = frame->in_interface->ip.s_addr;
+    uint32_t frame_dest_ip = iphdr->dst;
+
+    //chilog the ips ints 
+    chilog(DEBUG, "Interface IP: %s", inet_ntoa(*(struct in_addr *)&interface_ip));
+    chilog(DEBUG, "Frame Dest IP: %s", inet_ntoa(*(struct in_addr *)&frame_dest_ip));
+
+    chilog(DEBUG, "123 Checking equality condition - on this interface?");
+    // compare the ips by equality
+    if (interface_ip == frame_dest_ip)
     {
+        chilog(DEBUG, "456 Equality condition: PASSED");
         // the dest frame matches the interface is was received on
 
-        // check IP header
-        iphdr_t *iphdr = (iphdr_t *)(frame->raw + sizeof(ethhdr_t));
-        uint16_t iphdr_len = iphdr->ihl * 4;
-        uint16_t iphdr_checksum = iphdr->cksum;
-        uint16_t iphdr_id = htons(iphdr->id);
-        uint16_t iphdr_flags = htons(iphdr->off);
-        uint8_t iphdr_ttl = iphdr->ttl;
-        uint8_t iphdr_protocol = iphdr->proto;
-        //struct in_addr iphdr_src = iphdr->src;
-        //struct in_addr iphdr_dst = iphdr->dst;
 
         // check TTL
         if (iphdr_ttl == 1)
@@ -257,15 +267,20 @@ int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
         }
 
     } else {
+        chilog(DEBUG, "123 Checking equality condition - on diff interface in subnet?");
         // check if the frame is for another host, either in the same subnet or not:
         // 1: check if the frame's dest ip matches one of the ip addresses of the router
         int dest_found = 0;
         int idx = 0;
         while (idx < ctx->num_interfaces)
         {
-            if (1) //frame_dest == ctx->interfaces[idx].ip) // built-in func for comparison?
+            // convert ctx->interfaces[idx].ip to a uint32_t
+            uint32_t curr_ip = ctx->interfaces[idx].ip.s_addr;
+
+            if (frame_dest_ip == curr_ip);
             {
                 dest_found = 1;
+                chilog(DEBUG, "789 Equality condition: PASSED");
                 icmp_handler(ctx, frame, ICMPTYPE_DEST_UNREACHABLE, ICMPCODE_DEST_HOST_UNREACHABLE);
                 break;
             }
@@ -274,6 +289,7 @@ int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
         // 2: try to forward the frame
         if (!dest_found)
         {   
+            chilog(DEBUG, "999 Will attempt to forward frame.");
             int route_found = 0;
             chirouter_rtable_entry_t entry;
             idx = 0;
@@ -364,17 +380,19 @@ int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_typ
     }
     else if (icmp_type == ICMPTYPE_DEST_UNREACHABLE)
     {
+        /// here!!! 
+
         // Sending a destination unreachable message
         chilog(DEBUG, "Sending ICMP DESTINATION UNREACHABLE");
 
         // Step 2: create a new ethernet frame to send
-        ethernet_frame_t *send_frame = calloc(1, sizeof(ethernet_frame_t));
-        send_frame->length = sizeof(ethhdr_t) + sizeof(iphdr_t) + ICMP_HDR_SIZE + incomming_payload_len;
-        send_frame->raw = calloc(1, send_frame->length);
+        int send_frame_len = sizeof(ethhdr_t) + sizeof(iphdr_t) + ICMP_HDR_SIZE + incomming_payload_len;
+        uint8_t send_frame[send_frame_len];
+        memset(send_frame, 0, send_frame_len);
 
-        ethhdr_t *send_ethhdr = (ethhdr_t *)send_frame->raw;
-        iphdr_t *send_iphdr = (iphdr_t *)(send_frame->raw + sizeof(ethhdr_t));
-        icmp_packet_t *send_icmp = (icmp_packet_t *)(send_frame->raw + sizeof(ethhdr_t) + sizeof(iphdr_t));
+        ethhdr_t *send_ethhdr = (ethhdr_t *)send_frame;
+        iphdr_t *send_iphdr = (iphdr_t *)(send_frame + sizeof(ethhdr_t));
+        icmp_packet_t *send_icmp = (icmp_packet_t *)(send_frame + sizeof(ethhdr_t) + sizeof(iphdr_t));
 
 
         // Step 3: fill in ethhdr
@@ -387,7 +405,7 @@ int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_typ
         send_iphdr->version = 4;
         send_iphdr->ihl = 5;
         send_iphdr->tos = 0; // default value
-        send_iphdr->len = income_iphdr->len; // default value. TODO: set this value dynamically
+        send_iphdr->len = ICMP_HDR_SIZE + 8 + sizeof(iphdr_t) + 8;
         send_iphdr->id = income_iphdr->id;
         send_iphdr->off = income_iphdr->off;
         send_iphdr->ttl = 64; // default value
@@ -415,8 +433,7 @@ int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_typ
 
 
         // Step 6: send the frame
-        chirouter_send_frame(ctx, frame->in_interface, send_frame->raw, send_frame->length);
-
+        chirouter_send_frame(ctx, frame->in_interface, send_frame, send_frame_len);
     }
     else if (icmp_type == ICMPTYPE_TIME_EXCEEDED)
     {
@@ -448,7 +465,7 @@ int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_typ
         send_iphdr->version = 4;
         send_iphdr->ihl = 5;
         send_iphdr->tos = 0; // default value
-        send_iphdr->len = income_iphdr->len; // POTENTIAL PROBLEM
+        send_iphdr->len = ICMP_HDR_SIZE + 8 + sizeof(iphdr_t) + 8;
         send_iphdr->id = income_iphdr->id;
         send_iphdr->off = income_iphdr->off;
         send_iphdr->ttl = 64; // default value
