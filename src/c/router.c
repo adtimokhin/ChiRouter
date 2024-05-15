@@ -277,7 +277,7 @@ int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
             // convert ctx->interfaces[idx].ip to a uint32_t
             uint32_t curr_ip = ctx->interfaces[idx].ip.s_addr;
 
-            if (frame_dest_ip == curr_ip);
+            if (frame_dest_ip == curr_ip)
             {
                 dest_found = 1;
                 chilog(DEBUG, "789 Equality condition: PASSED");
