@@ -321,6 +321,11 @@ int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_typ
     
     unsigned int incomming_payload_len = ntohs(income_iphdr->len) - sizeof(iphdr_t) - ICMP_HDR_SIZE;
 
+    //unsigned long icmp_echo_size = (sizeof(uint8_t) * (MAX_ECHO_PAYLOAD + 2) + sizeof(uint16_t) * 3);
+    // Manual crafting of sizes:
+    unsigned long icmp_dest_unreachable_size = (sizeof(uint8_t) * (sizeof(iphdr_t) + 10) + sizeof(uint16_t) * 3);
+    unsigned long icmp_time_exceeded_size = (sizeof(uint8_t) * (sizeof(iphdr_t) + 10) + sizeof(uint16_t) + sizeof(uint32_t));
+
     // Step 1: decide which type of ICMP message to send
     if(icmp_type == ICMPTYPE_ECHO_REPLY)
     {
@@ -386,7 +391,7 @@ int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_typ
         chilog(DEBUG, "Sending ICMP DESTINATION UNREACHABLE");
 
         // Step 2: create a new ethernet frame to send
-        int send_frame_len = sizeof(ethhdr_t) + sizeof(iphdr_t) + ICMP_HDR_SIZE + incomming_payload_len;
+        int send_frame_len = sizeof(ethhdr_t) + sizeof(iphdr_t) + icmp_dest_unreachable_size;
         uint8_t send_frame[send_frame_len];
         memset(send_frame, 0, send_frame_len);
 
@@ -405,7 +410,7 @@ int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_typ
         send_iphdr->version = 4;
         send_iphdr->ihl = 5;
         send_iphdr->tos = 0; // default value
-        send_iphdr->len = ICMP_HDR_SIZE + 8 + sizeof(iphdr_t) + 8;
+        send_iphdr->len = htons(sizeof(iphdr_t) + icmp_dest_unreachable_size);
         send_iphdr->id = income_iphdr->id;
         send_iphdr->off = income_iphdr->off;
         send_iphdr->ttl = 64; // default value
@@ -420,10 +425,10 @@ int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_typ
         send_icmp->type = icmp_type;
         send_icmp->code = icmp_code;
         send_icmp->chksum = 0;
-        send_icmp->echo.identifier = income_icmp->echo.identifier;
-        send_icmp->echo.seq_num = income_icmp->echo.seq_num;
-        memcpy(send_icmp->echo.payload, income_icmp->echo.payload, incomming_payload_len);
-        send_icmp->chksum = cksum((void *)send_icmp, (ICMP_HDR_SIZE + incomming_payload_len));
+        send_icmp->dest_unreachable.unused = 0;
+        send_icmp->dest_unreachable.next_mtu = 0;
+        memcpy(send_icmp->dest_unreachable.payload, income_iphdr, sizeof(iphdr_t) + 8);
+        send_icmp->chksum = cksum((void *)send_icmp, (icmp_dest_unreachable_size)); // >
 
 
         // Print the frame
@@ -447,7 +452,7 @@ int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_typ
 
         // Step 2: create a new ethernet frame to send
         ethernet_frame_t *send_frame = calloc(1, sizeof(ethernet_frame_t));
-        send_frame->length = sizeof(ethhdr_t) + ICMP_HDR_SIZE + 8 + sizeof(iphdr_t) + 8;
+        send_frame->length = sizeof(ethhdr_t) + sizeof(iphdr_t) + icmp_time_exceeded_size;
         send_frame->raw = calloc(1, send_frame->length);
 
         ethhdr_t *send_ethhdr = (ethhdr_t *)send_frame->raw;
@@ -465,7 +470,7 @@ int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_typ
         send_iphdr->version = 4;
         send_iphdr->ihl = 5;
         send_iphdr->tos = 0; // default value
-        send_iphdr->len = ICMP_HDR_SIZE + 8 + sizeof(iphdr_t) + 8;
+        send_iphdr->len = htons(sizeof(iphdr_t) + icmp_time_exceeded_size);
         send_iphdr->id = income_iphdr->id;
         send_iphdr->off = income_iphdr->off;
         send_iphdr->ttl = 64; // default value
@@ -482,7 +487,7 @@ int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_typ
         send_icmp->chksum = 0;
         send_icmp->time_exceeded.unused = 8;
         memcpy(send_icmp->time_exceeded.payload, income_iphdr, sizeof(iphdr_t) + 8);
-        send_icmp->chksum = cksum((void *)send_icmp, (ICMP_HDR_SIZE + 8 + 8));
+        send_icmp->chksum = cksum((void *)send_icmp, (icmp_time_exceeded_size)); // >
 
         // send_icmp->echo.identifier = income_icmp->echo.identifier;
         // send_icmp->echo.seq_num = income_icmp->echo.seq_num;
