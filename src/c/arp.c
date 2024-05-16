@@ -107,11 +107,17 @@ int chirouter_arp_process_pending_req(chirouter_ctx_t *ctx, chirouter_pending_ar
      * this function always return ARP_REQ_KEEP, but make sure you
      * return the correct return value when you implement this function */
 
+    // Note: using a lock inside this function caused bugs.
+
+    chilog(INFO, "(from arp.c) Processing pending ARP request");
+
+    // log the ip being requested
+    char ip_str[INET_ADDRSTRLEN];
+    inet_ntop(AF_INET, &(pending_req->ip), ip_str, INET_ADDRSTRLEN);
+    chilog(INFO, "(from arp.c) IP being requested: %s", ip_str);
 
     // Boolean saying keep or remove
     int should_remove = 0;
-    // Lock ARP Cache 
-    pthread_mutex_lock(&ctx->lock_arp);
 
     if (pending_req->times_sent < 5)
     {
@@ -151,17 +157,16 @@ int chirouter_arp_process_pending_req(chirouter_ctx_t *ctx, chirouter_pending_ar
     }
     else
     {
+        chilog(INFO, "(from arp.c) arp.c times sent >= 5 times, sending ICMP Host Unreachable");
         should_remove = 1;
         withheld_frame_t *elt, *tmp;
         DL_FOREACH_SAFE(pending_req->withheld_frames, elt, tmp)
         {
+            chilog(INFO, "arp.c sending ICMP Host Unreachable");
             icmp_handler(ctx, elt->frame, ICMPTYPE_DEST_UNREACHABLE, ICMPCODE_DEST_HOST_UNREACHABLE);
         }
-        chirouter_arp_pending_req_free_frames(pending_req);
+        // chirouter_arp_pending_req_free_frames(pending_req); // potentially add later
     }
-
-    // Unlock ARP Cache
-    pthread_mutex_unlock(&ctx->lock_arp);
 
     if (should_remove)
     {
