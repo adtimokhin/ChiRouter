@@ -174,7 +174,7 @@ int arp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
     }
     else if (opcode == ARP_OP_REPLY)
     {
-        // TO-DO: see how spaced how the lock and unlock should be
+        // TODO: see how spaced how the lock and unlock should be
 
         // add to ARP cache
         chilog(DEBUG, "Locking the ARP cache from ARP handler.");
@@ -201,6 +201,7 @@ int arp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
                 withheld_frame = withheld_frame->next;
             }
             // remove the pending arp request from the pending arp request list
+            chilog(DEBUG, "Removing pending ARP request from list.");
             chirouter_arp_pending_req_free_frames(pending_req);
             DL_DELETE(ctx->pending_arp_reqs, pending_req);
         }
@@ -392,45 +393,6 @@ int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
                     if (pending_req == NULL)
                     {
                         chilog(DEBUG, "ARP entry not found in cache. Making new request.");
-                        //pthread_mutex_lock(&ctx->lock_arp);
-                        chirouter_arp_pending_req_add(ctx, &ip_to_lookup, largest_prefix_entry.interface);
-                        //pthread_mutex_unlock(&ctx->lock_arp);
-
-                        // create a new ARP request
-                        ethernet_frame_t *arp_request_frame = calloc(1, sizeof(ethernet_frame_t));
-                        arp_request_frame->length = sizeof(ethhdr_t) + sizeof(arp_packet_t);
-                        arp_request_frame->raw = calloc(1, arp_request_frame->length);
-                        ethhdr_t *arp_request_ethhdr = (ethhdr_t *)arp_request_frame->raw;
-                        arp_packet_t *arp_request_arp = (arp_packet_t *)(arp_request_frame->raw + sizeof(ethhdr_t));
-
-                        // fill in ethhdr with the address from the largest prefix entry
-                        memcpy(arp_request_ethhdr->dst, "\xff\xff\xff\xff\xff\xff", ETHER_ADDR_LEN); //
-                        memcpy(arp_request_ethhdr->src, largest_prefix_entry.interface->mac, ETHER_ADDR_LEN); //
-                        arp_request_ethhdr->type = htons(ETHERTYPE_ARP);
-
-
-                        // fill in arp
-                        arp_request_arp->hrd = htons(ARP_HRD_ETHERNET);
-                        arp_request_arp->pro = htons(ETHERTYPE_IP);
-                        arp_request_arp->hln = 6;
-                        arp_request_arp->pln = 4;
-                        arp_request_arp->op = htons(ARP_OP_REQUEST);
-                        memcpy(arp_request_arp->sha, largest_prefix_entry.interface->mac, ETHER_ADDR_LEN); //target interface mac
-                        memcpy(arp_request_arp->tha, "\xff\xff\xff\xff\xff\xff", ETHER_ADDR_LEN); //
-                        arp_request_arp->spa = (uint32_t) largest_prefix_entry.interface->ip.s_addr; 
-                        arp_request_arp->tpa = ip_to_lookup.s_addr;
-                        
-                        // chilog the sha tha spa tpa
-                        chilog(INFO, "R.c sha: %02x:%02x:%02x:%02x:%02x:%02x", arp_request_arp->sha[0], arp_request_arp->sha[1], arp_request_arp->sha[2], arp_request_arp->sha[3], arp_request_arp->sha[4], arp_request_arp->sha[5]);
-                        chilog(INFO, "R.c tha: %02x:%02x:%02x:%02x:%02x:%02x", arp_request_arp->tha[0], arp_request_arp->tha[1], arp_request_arp->tha[2], arp_request_arp->tha[3], arp_request_arp->tha[4], arp_request_arp->tha[5]);
-                        chilog(INFO, "R.c spa: %d", arp_request_arp->spa);
-                        chilog(INFO, "R.c tpa: %d", arp_request_arp->tpa);
-
-                        // send the frame
-                        chilog(DEBUG, "From router.c: Sending ARP request");
-                        //chirouter_send_frame(ctx, frame->in_interface, arp_request_frame->raw, arp_request_frame->length);
-                        chirouter_send_frame(ctx, largest_prefix_entry.interface, arp_request_frame->raw, arp_request_frame->length);
-
                         //pthread_mutex_lock(&ctx->lock_arp);
                         chirouter_arp_pending_req_add(ctx, &ip_to_lookup, largest_prefix_entry.interface);
                         //pthread_mutex_unlock(&ctx->lock_arp);
