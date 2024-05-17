@@ -167,6 +167,7 @@ int arp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
 
             // Send the frame
             chirouter_send_frame(ctx, frame->in_interface, reply_frame->raw, reply_frame->length);
+            
 
             return 0;
         // }
@@ -180,15 +181,22 @@ int arp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
         chilog(DEBUG, "Locking the ARP cache from ARP handler.");
         pthread_mutex_lock(&ctx->lock_arp);
         chirouter_arpcache_entry_t *entry = calloc(1, sizeof(chirouter_arpcache_entry_t));
+
         // get the ip and mac from the arp packet
         // miust case the ip which is uint32_t to a struct in_addr
         struct in_addr sender_ip = {arp->spa};
         chirouter_arp_cache_add(ctx, &sender_ip, arp->sha);
+        // chilog the sender ip and mac
+        chilog(INFO, "Sender IP: %s", inet_ntoa(sender_ip));
+        chilog(INFO, "Sender MAC: %02x:%02x:%02x:%02x:%02x:%02x", arp->sha[0], arp->sha[1], arp->sha[2], arp->sha[3], arp->sha[4], arp->sha[5]);
+
         // check if there are any pending requests for this ip
         // if so, forward the withheld frames
         chirouter_pending_arp_req_t *pending_req = chirouter_arp_pending_req_lookup(ctx, &sender_ip);
         if (pending_req != NULL)
         {
+            chilog(DEBUG, "Pending ARP request found for this IP");
+
             // forward withheld frames for the pending request
             withheld_frame_t *withheld_frame = pending_req->withheld_frames;
             // withheld frames stored as a linked list inside of a pending_arp_req_t
@@ -196,13 +204,24 @@ int arp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
             while (withheld_frame != NULL)
             {
                 chilog(DEBUG, "Forwarding withheld frame!!");
-                // chirouter_send_frame(chirouter_ctx_t *ctx, chirouter_interface_t *iface, uint8_t *msg, size_t len);
+                // set the frames source and dest mac addresses
+                ethhdr_t *withheld_ethhdr = (ethhdr_t *)withheld_frame->frame->raw;
+                memcpy(withheld_ethhdr->src, frame->in_interface->mac, 6); // maybe change this
+                //memcpy(withheld_ethhdr->src, arp->sha, 6);
+                memcpy(withheld_ethhdr->dst, arp->sha, 6);
+                // chilog the src and dst
+                chilog(INFO, "Withheld src: %02x:%02x:%02x:%02x:%02x:%02x", withheld_ethhdr->src[0], withheld_ethhdr->src[1], withheld_ethhdr->src[2], withheld_ethhdr->src[3], withheld_ethhdr->src[4], withheld_ethhdr->src[5]);
+                chilog(INFO, "Withheld dst: %02x:%02x:%02x:%02x:%02x:%02x", withheld_ethhdr->dst[0], withheld_ethhdr->dst[1], withheld_ethhdr->dst[2], withheld_ethhdr->dst[3], withheld_ethhdr->dst[4], withheld_ethhdr->dst[5]);
+
+                // send the frame
                 chirouter_send_frame(ctx, pending_req->out_interface, withheld_frame->frame->raw, withheld_frame->frame->length);
                 withheld_frame = withheld_frame->next;
             }
+
             // remove the pending arp request from the pending arp request list
             chirouter_arp_pending_req_free_frames(pending_req);
             DL_DELETE(ctx->pending_arp_reqs, pending_req);
+
         }
         chilog(DEBUG, "Unlocking the ARP cache from ARP handler.");
         pthread_mutex_unlock(&ctx->lock_arp);
@@ -230,6 +249,7 @@ int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
     uint16_t iphdr_checksum = iphdr->cksum;
     uint16_t iphdr_id = htons(iphdr->id);
     uint16_t iphdr_flags = htons(iphdr->off);
+    
     uint8_t iphdr_ttl = iphdr->ttl;
     uint8_t iphdr_protocol = iphdr->proto;
     //struct in_addr iphdr_src = iphdr->src;
@@ -237,6 +257,8 @@ int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
 
     uint32_t interface_ip = frame->in_interface->ip.s_addr;
     uint32_t frame_dest_ip = iphdr->dst;
+    // chilog the frame dest ip 
+    chilog(INFO, "8888888888888888888 Frame Dest IP: %s", inet_ntoa(*(struct in_addr *)&frame_dest_ip));
 
     //chilog the ips ints 
     chilog(DEBUG, "Interface IP: %s", inet_ntoa(*(struct in_addr *)&interface_ip));
@@ -348,7 +370,7 @@ int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
                 icmp_handler(ctx, frame, ICMPTYPE_DEST_UNREACHABLE, ICMPCODE_DEST_HOST_UNREACHABLE);
             }else
             {
-                chilog(DEBUG, "Forwarding frame to gateway");
+                chilog(DEBUG, "Forwarding frame along the largest prefix");
                 chilog(DEBUG, "Largest prefix id: %d", largest_prefix_id);
 
                 // check if the entry has a gateway
@@ -372,6 +394,9 @@ int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
                 // check if the MAC address is in the ARP cache
                 pthread_mutex_lock(&ctx->lock_arp);
                 chirouter_arpcache_entry_t *entry = chirouter_arp_cache_lookup(ctx, &ip_to_lookup);
+                // chilog the ip to lookup
+                chilog(INFO, "999999999999999999 IP to lookup: %s", inet_ntoa(ip_to_lookup));
+
                 //pthread_mutex_unlock(&ctx->lock_arp);
 
                 // chilog if the entry is found
@@ -431,19 +456,25 @@ int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
                         //chirouter_send_frame(ctx, frame->in_interface, arp_request_frame->raw, arp_request_frame->length);
                         chirouter_send_frame(ctx, largest_prefix_entry.interface, arp_request_frame->raw, arp_request_frame->length);
 
-                        //pthread_mutex_lock(&ctx->lock_arp);
                         chirouter_arp_pending_req_add(ctx, &ip_to_lookup, largest_prefix_entry.interface);
-                        //pthread_mutex_unlock(&ctx->lock_arp);
+
+                        chirouter_pending_arp_req_t *pending_req_reset = chirouter_arp_pending_req_lookup(ctx, &ip_to_lookup);
+
+                        // add pending request to the list of withheld frames
+                        chilog(DEBUG, "Adding withheld frame to pending request (#1)");
+                        chirouter_arp_pending_req_add_frame(ctx, pending_req_reset, frame);
+
+
                     }
                     else
                     {
-                        chilog(DEBUG, "ARP entry not found in cache. Request is already pending.");
+                        chilog(DEBUG, "ARP Request is already pending.");
                         // chirouter_arp_pending_req_add_frame(chirouter_ctx_t *ctx, chirouter_pending_arp_req_t *pending_req, ethernet_frame_t *frame);
                         //pthread_mutex_lock(&ctx->lock_arp);
+                        chilog(DEBUG, "Adding withheld frame to pending request (#2)");
                         chirouter_arp_pending_req_add_frame(ctx, pending_req, frame);
                         //pthread_mutex_unlock(&ctx->lock_arp);
                     }
-                    pthread_mutex_unlock(&ctx->lock_arp); // potentially remove later
                 }
                 else
                 {
@@ -452,9 +483,15 @@ int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
                     iphdr->ttl -= 1;
                     iphdr->cksum = 0;
                     iphdr->cksum = cksum((void *)iphdr, iphdr_len);
+                    // set the source and dest for the frame based on the entry
+
                     chilog(DEBUG, "Forwarding frame to gateway");
-                    chirouter_send_frame(ctx, frame->in_interface, frame->raw, frame->length);
+                    chirouter_interface_t *out_interface = largest_prefix_entry.interface;
+                    ethhdr_t *out_ethhdr = (ethhdr_t *)frame->raw;
+                    memcpy(out_ethhdr->src, out_interface->mac, 6);
+                    chirouter_send_frame(ctx, out_interface, frame->raw, frame->length);
                 }
+                pthread_mutex_unlock(&ctx->lock_arp); // potentially remove later
             }
         }
     }
