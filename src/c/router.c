@@ -452,6 +452,7 @@ int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
                     chirouter_interface_t *out_interface = largest_prefix_entry.interface;
                     ethhdr_t *out_ethhdr = (ethhdr_t *)frame->raw;
                     memcpy(out_ethhdr->src, out_interface->mac, 6);
+                    memcpy(out_ethhdr->dst, entry->mac, 6);
                     chirouter_send_frame(ctx, out_interface, frame->raw, frame->length);
                 }
                 pthread_mutex_unlock(&ctx->lock_arp); // potentially remove later
