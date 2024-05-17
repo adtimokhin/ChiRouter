@@ -119,6 +119,8 @@ int arp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
     uint16_t opcode = htons(arp->op); //check htons
     if (opcode == ARP_OP_REQUEST)
     {
+
+        chilog(DEBUG, "ARP request received!!! 645");
         // if (entry == NULL)
         // {
         //     // ignore for now, this will have to do with cache lookups later
@@ -126,17 +128,17 @@ int arp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
         
 
         // Step 1: check if the request is for the router
-        uint32_t tpa = arp->tpa; 
-        uint32_t ip = inet_addr(inet_ntoa(frame->in_interface->ip));
+        // uint32_t tpa = arp->tpa; 
+        // uint32_t ip = inet_addr(inet_ntoa(frame->in_interface->ip));
 
-        if(tpa != ip)
-        {
-            chilog(DEBUG, "Interface not found");
-        }
-        else
-        {
+        // if(tpa != ip)
+        // {
+        //     chilog(DEBUG, "arpreq ? Interface not found");
+        // }
+        // else
+        // {
            // For now we will just log that we have found the interface
-            chilog(DEBUG, "This is for us");
+            chilog(DEBUG, "arpreq ? This is for us");
 
             // make a new frame
             ethernet_frame_t *reply_frame = calloc(1,sizeof(ethernet_frame_t));
@@ -167,7 +169,7 @@ int arp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
             chirouter_send_frame(ctx, frame->in_interface, reply_frame->raw, reply_frame->length);
 
             return 0;
-        }
+        // }
         
     }
     else if (opcode == ARP_OP_REPLY)
@@ -200,6 +202,7 @@ int arp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
             }
             // remove the pending arp request from the pending arp request list
             chirouter_arp_pending_req_free_frames(pending_req);
+            DL_DELETE(ctx->pending_arp_reqs, pending_req);
         }
         chilog(DEBUG, "Unlocking the ARP cache from ARP handler.");
         pthread_mutex_unlock(&ctx->lock_arp);
@@ -307,7 +310,6 @@ int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
                 chilog(DEBUG, "Gateway: %s", inet_ntoa(entry.gw));
                 chilog(DEBUG, "Metric: %d", entry.metric);
 
-
                 // handle longest prefix matching for multiple mask matches
 
                 // check that the dest ip is in the subnet
@@ -352,17 +354,19 @@ int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
                 // check if the entry has a gateway
                 // If it has a gateway then ARP request the MAC address of the gateway router
                 // If it does not have a gateway then ARP request the MAC address of the destination IP
-                chirouter_rtable_entry_t largest_prefix_entry = ctx->routing_table[largest_prefix_id];
-                struct in_addr ip_to_lookup = largest_prefix_entry.gw;
 
-                if (ip_to_lookup.s_addr == 0)
+                chirouter_rtable_entry_t largest_prefix_entry = ctx->routing_table[largest_prefix_id];
+                struct in_addr ip_to_lookup;
+
+                if (largest_prefix_entry.gw.s_addr == 0)
                 {
                     chilog(DEBUG, "Not a gateway. Using destination IP.");
-                    ip_to_lookup = largest_prefix_entry.dest;
+                    ip_to_lookup.s_addr = frame_dest_ip;
                 }
                 else
                 {
                     chilog(DEBUG, "Is a gateway. Using gateway IP.");
+                    ip_to_lookup.s_addr = largest_prefix_entry.gw.s_addr;
                 }
 
                 // check if the MAC address is in the ARP cache
@@ -399,10 +403,11 @@ int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
                         ethhdr_t *arp_request_ethhdr = (ethhdr_t *)arp_request_frame->raw;
                         arp_packet_t *arp_request_arp = (arp_packet_t *)(arp_request_frame->raw + sizeof(ethhdr_t));
 
-                        // fill in ethhdr
-                        memcpy(arp_request_ethhdr->dst, "\xff\xff\xff\xff\xff\xff", 6);
-                        memcpy(arp_request_ethhdr->src, frame->in_interface->mac, 6);
+                        // fill in ethhdr with the address from the largest prefix entry
+                        memcpy(arp_request_ethhdr->dst, "\xff\xff\xff\xff\xff\xff", ETHER_ADDR_LEN); //
+                        memcpy(arp_request_ethhdr->src, largest_prefix_entry.interface->mac, ETHER_ADDR_LEN); //
                         arp_request_ethhdr->type = htons(ETHERTYPE_ARP);
+
 
                         // fill in arp
                         arp_request_arp->hrd = htons(ARP_HRD_ETHERNET);
@@ -410,14 +415,21 @@ int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
                         arp_request_arp->hln = 6;
                         arp_request_arp->pln = 4;
                         arp_request_arp->op = htons(ARP_OP_REQUEST);
-                        memcpy(arp_request_arp->sha, frame->in_interface->mac, 6);
-                        memcpy(arp_request_arp->tha, "\x00\x00\x00\x00\x00\x00", 6);
-                        arp_request_arp->spa = frame->in_interface->ip.s_addr;
+                        memcpy(arp_request_arp->sha, largest_prefix_entry.interface->mac, ETHER_ADDR_LEN); //target interface mac
+                        memcpy(arp_request_arp->tha, "\xff\xff\xff\xff\xff\xff", ETHER_ADDR_LEN); //
+                        arp_request_arp->spa = (uint32_t) largest_prefix_entry.interface->ip.s_addr; 
                         arp_request_arp->tpa = ip_to_lookup.s_addr;
+                        
+                        // chilog the sha tha spa tpa
+                        chilog(INFO, "R.c sha: %02x:%02x:%02x:%02x:%02x:%02x", arp_request_arp->sha[0], arp_request_arp->sha[1], arp_request_arp->sha[2], arp_request_arp->sha[3], arp_request_arp->sha[4], arp_request_arp->sha[5]);
+                        chilog(INFO, "R.c tha: %02x:%02x:%02x:%02x:%02x:%02x", arp_request_arp->tha[0], arp_request_arp->tha[1], arp_request_arp->tha[2], arp_request_arp->tha[3], arp_request_arp->tha[4], arp_request_arp->tha[5]);
+                        chilog(INFO, "R.c spa: %d", arp_request_arp->spa);
+                        chilog(INFO, "R.c tpa: %d", arp_request_arp->tpa);
 
                         // send the frame
-                        chilog(DEBUG, "Sending ARP request");
-                        chirouter_send_frame(ctx, frame->in_interface, arp_request_frame->raw, arp_request_frame->length);
+                        chilog(DEBUG, "From router.c: Sending ARP request");
+                        //chirouter_send_frame(ctx, frame->in_interface, arp_request_frame->raw, arp_request_frame->length);
+                        chirouter_send_frame(ctx, largest_prefix_entry.interface, arp_request_frame->raw, arp_request_frame->length);
 
                         //pthread_mutex_lock(&ctx->lock_arp);
                         chirouter_arp_pending_req_add(ctx, &ip_to_lookup, largest_prefix_entry.interface);
@@ -562,7 +574,7 @@ int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_typ
         send_iphdr->ttl = TTL; // default value
         send_iphdr->proto = IPPROTO_ICMP;
         send_iphdr->cksum = 0;
-        send_iphdr->src = income_iphdr->dst;
+        send_iphdr->src = income_iphdr->dst; // check this, icmps intercepeted by the router
         send_iphdr->dst = income_iphdr->src;
         send_iphdr->cksum = cksum((void *)send_iphdr, sizeof(iphdr_t));
 

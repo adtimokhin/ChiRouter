@@ -124,11 +124,23 @@ int chirouter_arp_process_pending_req(chirouter_ctx_t *ctx, chirouter_pending_ar
         // Send the request again
         pending_req->times_sent ++;
         pending_req->last_sent = time(NULL); // should we be the ones handling this?
+        //chilog(INFO, "(from arp.c) GATE 1.0");
 
         // Create an ARP request frame
         ethernet_frame_t *frame = calloc(1, sizeof(ethernet_frame_t));
         frame->raw = calloc(1, ETHER_HDR_LEN);
-        frame->length = ETHER_HDR_LEN; // is this correct? this is just the header
+        //frame->length = ETHER_HDR_LEN; // is this correct? this is just the header
+        frame->length = sizeof(ethhdr_t) + sizeof(arp_packet_t);
+        //chilog(INFO, "(from arp.c) GATE 1.1");
+
+        // Fill in the ethernet frame
+        ethhdr_t *eth_header = (ethhdr_t *)frame->raw;
+        //chilog(INFO, "(from arp.c) GATE 1.1.5");
+        memcpy(eth_header->dst, "\xff\xff\xff\xff\xff\xff", ETHER_ADDR_LEN); // OH: Why is this not setting to this?
+        memcpy(eth_header->src, pending_req->out_interface->mac, ETHER_ADDR_LEN); // check
+        eth_header->type = htons(ETHERTYPE_ARP); // maybe copy over from hdr
+
+        //chilog(INFO, "(from arp.c) GATE 1.2");
 
         struct arp_packet *arp_packet = (struct arp_packet *) frame->raw;
         arp_packet->hrd = htons(ARP_HRD_ETHERNET);
@@ -136,24 +148,29 @@ int chirouter_arp_process_pending_req(chirouter_ctx_t *ctx, chirouter_pending_ar
         arp_packet->hln = 6; //check
         arp_packet->pln = 4; //check
         arp_packet->op = htons(ARP_OP_REQUEST);
-        memcpy(arp_packet->sha, pending_req->out_interface->mac, ETHER_ADDR_LEN);
 
+        //chilog(INFO, "(from arp.c) GATE 1.3");
 
         // Retyping the pointers to the correct type
-        uint32_t req_tpa = pending_req->ip.s_addr;
-        uint32_t req_spa = pending_req->out_interface->ip.s_addr;
+        uint32_t req_tpa = pending_req->ip.s_addr; // check
+        //chilog(INFO, "(from arp.c) GATE 1.4");
 
         // Set the sender hardware address to the MAC address of the interface
         memcpy(arp_packet->sha, pending_req->out_interface->mac, ETHER_ADDR_LEN);
-        // Set the sender protocol address to the IP address of the interface
-        arp_packet->spa = req_spa;
-        // Set the target hardware address to 0
-        memset(arp_packet->tha, 0, ETHER_ADDR_LEN);
-        // Set the target protocol address to the IP address we are looking for
-        arp_packet->tpa = req_tpa;
+        memcpy(arp_packet->tha, "\xff\xff\xff\xff\xff\xff", ETHER_ADDR_LEN);
+        arp_packet->spa = (uint32_t) pending_req->out_interface->ip.s_addr;
+        arp_packet->tpa = pending_req->ip.s_addr;
 
+        //chilog(INFO, "(from arp.c) GATE 1.5");
+
+        chilog(INFO, "(from arp.c) sha: %02x:%02x:%02x:%02x:%02x:%02x", arp_packet->sha[0], arp_packet->sha[1], arp_packet->sha[2], arp_packet->sha[3], arp_packet->sha[4], arp_packet->sha[5]);
+        chilog(INFO, "(from arp.c) tha: %02x:%02x:%02x:%02x:%02x:%02x", arp_packet->tha[0], arp_packet->tha[1], arp_packet->tha[2], arp_packet->tha[3], arp_packet->tha[4], arp_packet->tha[5]);
+        chilog(INFO, "(from arp.c) spa: %d", arp_packet->spa);
+        chilog(INFO, "(from arp.c) tpa: %d", arp_packet->tpa);
+
+        chilog(INFO, "(from arp.c) Sending ARP request");
         // Send the frame
-        chirouter_send_frame(ctx, pending_req->out_interface, frame->raw, frame->length);
+        chirouter_send_frame(ctx, pending_req->out_interface, frame->raw, frame->length); // check that this matches
     }
     else
     {
