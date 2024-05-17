@@ -368,7 +368,7 @@ int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
             if (!route_found)
             {
                 chilog(DEBUG, "No route found. Sending an ICMP DESTINATION UNREACHABLE");
-                icmp_handler(ctx, frame, ICMPTYPE_DEST_UNREACHABLE, ICMPCODE_DEST_HOST_UNREACHABLE);
+                icmp_handler(ctx, frame, ICMPTYPE_DEST_UNREACHABLE, ICMPCODE_DEST_NET_UNREACHABLE);
             }else
             {
                 chilog(DEBUG, "Forwarding frame along the largest prefix");
@@ -505,6 +505,9 @@ int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_typ
         send_ethhdr->type = htons(ETHERTYPE_IP);
         memcpy(send_ethhdr->src, frame->in_interface->mac, 6);
         memcpy(send_ethhdr->dst, income_ethhdr->src , 6);
+        chilog(INFO, "913: Send src: %02x:%02x:%02x:%02x:%02x:%02x", send_ethhdr->src[0], send_ethhdr->src[1], send_ethhdr->src[2], send_ethhdr->src[3], send_ethhdr->src[4], send_ethhdr->src[5]);
+        chilog(INFO, "913: Send dst: %02x:%02x:%02x:%02x:%02x:%02x", send_ethhdr->dst[0], send_ethhdr->dst[1], send_ethhdr->dst[2], send_ethhdr->dst[3], send_ethhdr->dst[4], send_ethhdr->dst[5]);
+
 
 
         // Step 4: fill in iphdr
@@ -519,6 +522,9 @@ int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_typ
         send_iphdr->cksum = 0;
         send_iphdr->src = income_iphdr->dst;
         send_iphdr->dst = income_iphdr->src;
+        // chilog the src and dst
+        chilog(INFO, "913: Send src: %s", inet_ntoa(*(struct in_addr *)&send_iphdr->src));
+        chilog(INFO, "913: Send dst: %s", inet_ntoa(*(struct in_addr *)&send_iphdr->dst));
         send_iphdr->cksum = cksum((void *)send_iphdr, sizeof(iphdr_t));
 
 
@@ -561,8 +567,12 @@ int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_typ
 
         // Step 3: fill in ethhdr
         send_ethhdr->type = htons(ETHERTYPE_IP);
+        //memcpy(send_ethhdr->src, frame->in_interface->mac, 6);
         memcpy(send_ethhdr->src, frame->in_interface->mac, 6);
         memcpy(send_ethhdr->dst, income_ethhdr->src , 6);
+        // chilog the src and dst
+        chilog(INFO, "913: Send src: %02x:%02x:%02x:%02x:%02x:%02x", send_ethhdr->src[0], send_ethhdr->src[1], send_ethhdr->src[2], send_ethhdr->src[3], send_ethhdr->src[4], send_ethhdr->src[5]);
+        chilog(INFO, "913: Send dst: %02x:%02x:%02x:%02x:%02x:%02x", send_ethhdr->dst[0], send_ethhdr->dst[1], send_ethhdr->dst[2], send_ethhdr->dst[3], send_ethhdr->dst[4], send_ethhdr->dst[5]);
 
 
         // Step 4: fill in iphdr
@@ -575,8 +585,13 @@ int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_typ
         send_iphdr->ttl = TTL; // default value
         send_iphdr->proto = IPPROTO_ICMP;
         send_iphdr->cksum = 0;
-        send_iphdr->src = income_iphdr->dst; // check this, icmps intercepeted by the router
+        // the source is not the destination of the incoming frame because that frame is unreachable. the source is instead
+        send_iphdr->src = frame->in_interface->ip.s_addr;
+        //send_iphdr->src = income_iphdr->dst; // check this, icmps intercepeted by the router
         send_iphdr->dst = income_iphdr->src;
+        // chilog the src and dst
+        chilog(INFO, "913: Send src: %s", inet_ntoa(*(struct in_addr *)&send_iphdr->src));
+        chilog(INFO, "913: Send dst: %s", inet_ntoa(*(struct in_addr *)&send_iphdr->dst));
         send_iphdr->cksum = cksum((void *)send_iphdr, sizeof(iphdr_t));
 
 
