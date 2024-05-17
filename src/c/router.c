@@ -203,6 +203,8 @@ int arp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
             // so must iterate through the list and send each frame until at a null frame (end of list)
             while (withheld_frame != NULL)
             {
+                // TODO: There is an issue in the forwarding of the withheld frames
+                // The scr and dst fields are not being updted correctly
                 chilog(DEBUG, "Forwarding withheld frame!!");
                 // set the frames source and dest mac addresses
                 ethhdr_t *withheld_ethhdr = (ethhdr_t *)withheld_frame->frame->raw;
@@ -322,6 +324,9 @@ int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
             idx = 0;
             int largest_prefix_id = -1;
             uint32_t largest_prefix = 0;
+
+            bool gateway_found = false;
+            uint32_t gateway_ip = 0;
             while (idx < ctx->num_rtable_entries)
             {
                 entry = ctx->routing_table[idx];
@@ -333,13 +338,34 @@ int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
                 chilog(DEBUG, "Gateway: %s", inet_ntoa(entry.gw));
                 chilog(DEBUG, "Metric: %d", entry.metric);
 
+
+
                 // handle longest prefix matching for multiple mask matches
 
                 // check that the dest ip is in the subnet
                 uint32_t dest_ip = iphdr->dst;
                 uint32_t general_dest_address = entry.mask.s_addr & dest_ip;
                 
-                if (general_dest_address == entry.dest.s_addr)
+
+                 // if entry if the default route
+                if (entry.dest.s_addr == 0)
+                {
+                    chilog(DEBUG, "Default route found");
+                    route_found = 1;
+
+                    if(largest_prefix == 0)
+                    {
+                        largest_prefix_id = idx;
+                    }
+
+                    // check if the entry has a gateway
+                    if(entry.gw.s_addr != 0)
+                    {
+                        gateway_found = true;
+                        gateway_ip = entry.gw.s_addr;
+                    }
+                }
+                else if (general_dest_address == entry.dest.s_addr)
                 {
                     chilog(DEBUG, "Destination IP is in the subnet");
                     // foward the frame using the gateway
@@ -361,8 +387,18 @@ int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
                     }
 
                     route_found = 1;
-                }
 
+                    // check if the entry has a gateway
+                    if(entry.gw.s_addr != 0)
+                    {
+                        gateway_found = true;
+                        gateway_ip = entry.gw.s_addr;
+                    }else
+                    {
+                        gateway_found = false;
+                    }
+                }
+               
                 idx++;
             }
             if (!route_found)
@@ -373,6 +409,8 @@ int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
             {
                 chilog(DEBUG, "Forwarding frame along the largest prefix");
                 chilog(DEBUG, "Largest prefix id: %d", largest_prefix_id);
+
+                chilog(DEBUG, "Gateway found: %d", gateway_found);
 
                 // check if the entry has a gateway
                 // If it has a gateway then ARP request the MAC address of the gateway router
