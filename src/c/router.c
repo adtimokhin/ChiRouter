@@ -121,22 +121,25 @@ int arp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
     {
 
         chilog(DEBUG, "ARP request received!!! 645");
-        // if (entry == NULL)
-        // {
-        //     // ignore for now, this will have to do with cache lookups later
-        // }
-        
 
-        // Step 1: check if the request is for the router
-        // uint32_t tpa = arp->tpa; 
-        // uint32_t ip = inet_addr(inet_ntoa(frame->in_interface->ip));
+        //  checking that the requested IP address matches the router interface’s IP address
+        //  if it does, the router should respond with an ARP reply
+        // Because the destination MAC address of ARP requests is set to the broadcast address, you will receive ARP requests that may not be intended for the router.
+        // You need to check the IP address in the ARP request itself to determine whether to reply to the ARP request.
 
-        // if(tpa != ip)
-        // {
-        //     chilog(DEBUG, "arpreq ? Interface not found");
-        // }
-        // else
-        // {
+        // struct in_addr target_ip = {arp->tpa};
+        // struct in_addr router_ip = frame->in_interface->ip;
+        // uint32_t general_dest_address = frame->in_interface->ip.s_addr & target_ip.s_addr;
+        // // chilog the target ip and router ip
+        // chilog(INFO, "Target IP: %s", inet_ntoa(target_ip));
+        // chilog(INFO, "Router IP: %s", inet_ntoa(router_ip));
+        // // chilog the general dest address
+        // chilog(INFO, "General Dest Address: %s", inet_ntoa(*(struct in_addr *)&general_dest_address));
+
+        if (arp->tpa == frame->in_interface->ip.s_addr)
+        {
+            chilog(DEBUG, "THE MUSTARD OF PLEASURE");
+
            // For now we will just log that we have found the interface
             chilog(DEBUG, "arpreq ? This is for us");
 
@@ -170,7 +173,13 @@ int arp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
             
 
             return 0;
-        // }
+        }
+        else
+        {
+            chilog(DEBUG, "THE MUSTARD OF PLEASURE");
+            chilog(DEBUG, "arpreq ? This is not for us");
+            return 0;
+        }
         
     }
     else if (opcode == ARP_OP_REPLY)
@@ -209,14 +218,35 @@ int arp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
                 // set the frames source and dest mac addresses
                 ethhdr_t *withheld_ethhdr = (ethhdr_t *)withheld_frame->frame->raw;
                 memcpy(withheld_ethhdr->src, frame->in_interface->mac, 6); // maybe change this
-                //memcpy(withheld_ethhdr->src, arp->sha, 6);
                 memcpy(withheld_ethhdr->dst, arp->sha, 6);
                 // chilog the src and dst
                 chilog(INFO, "Withheld src: %02x:%02x:%02x:%02x:%02x:%02x", withheld_ethhdr->src[0], withheld_ethhdr->src[1], withheld_ethhdr->src[2], withheld_ethhdr->src[3], withheld_ethhdr->src[4], withheld_ethhdr->src[5]);
                 chilog(INFO, "Withheld dst: %02x:%02x:%02x:%02x:%02x:%02x", withheld_ethhdr->dst[0], withheld_ethhdr->dst[1], withheld_ethhdr->dst[2], withheld_ethhdr->dst[3], withheld_ethhdr->dst[4], withheld_ethhdr->dst[5]);
+                // check if the TTL of the IP datagram is 1:
+                // get the TTL
+                iphdr_t *iphdr_for_ttl = (iphdr_t *)(withheld_frame->frame->raw + sizeof(ethhdr_t));
+                if (iphdr_for_ttl->ttl == 1) // try <=?
+                {
+                    chilog(DEBUG, "12345  TTL is 1. Sending ICMP TIME EXCEEDED");
+                    chilog(DEBUG, "WOOPY GOOPY FLOOPY ZOOPY");
+                    chilog(DEBUG, "WOOPY GOOPY FLOOPY ZOOPY");
+                    chilog(DEBUG, "WOOPY GOOPY FLOOPY ZOOPY");
+                    chilog(DEBUG, "WOOPY GOOPY FLOOPY ZOOPY");
+                    chilog(DEBUG, "WOOPY GOOPY FLOOPY ZOOPY");
+                    icmp_handler(ctx, withheld_frame->frame, ICMPTYPE_TIME_EXCEEDED, ICMPCODE_NA);
+                }
+                else
+                {
+                    // send the frame
+                    // decrement the TTL of the IP datagram by one, recompute the IP header checksum, and forward the frame
+                    iphdr_for_ttl->ttl -= 1;
+                    iphdr_for_ttl->cksum = 0;
+                    iphdr_for_ttl->cksum = cksum((void *)iphdr_for_ttl, iphdr_for_ttl->ihl * 4);
 
+                    chirouter_send_frame(ctx, pending_req->out_interface, withheld_frame->frame->raw, withheld_frame->frame->length);
+                }
                 // send the frame
-                chirouter_send_frame(ctx, pending_req->out_interface, withheld_frame->frame->raw, withheld_frame->frame->length);
+                // chirouter_send_frame(ctx, pending_req->out_interface, withheld_frame->frame->raw, withheld_frame->frame->length);
                 withheld_frame = withheld_frame->next;
             }
 
@@ -254,6 +284,8 @@ int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
     uint16_t iphdr_flags = htons(iphdr->off);
     
     uint8_t iphdr_ttl = iphdr->ttl;
+    // chilog the TTL
+    chilog(INFO, "* DANCING MONKEYS:  TTL: %d (this should increment)", iphdr_ttl);
     uint8_t iphdr_protocol = iphdr->proto;
     //struct in_addr iphdr_src = iphdr->src;
     //struct in_addr iphdr_dst = iphdr->dst;
@@ -269,16 +301,24 @@ int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
 
     chilog(DEBUG, "123 Checking equality condition - on this interface?");
     // compare the ips by equality
+
+    // if ((iphdr_protocol == IPPROTO_TCP ||iphdr_protocol == IPPROTO_UDP) && (iphdr_ttl == 1))
+    // {
+    //     chilog(DEBUG, "GOOPIE SNACKS");
+    //     return icmp_handler(ctx, frame, ICMPTYPE_TIME_EXCEEDED, ICMPCODE_NA);
+
+    // }
+
     if (interface_ip == frame_dest_ip)
     {
         chilog(DEBUG, "456 Equality condition: PASSED");
-        // the dest frame matches the interface is was received on
-
-        // check TTL
-        if (iphdr_ttl == 1)
-        {
-            return icmp_handler(ctx, frame, ICMPTYPE_TIME_EXCEEDED, ICMPCODE_NA);
-        }
+        // check TTL ONLY IN forwarding case
+        // get an arp cache entry for the source ip
+        //chirouter_arpcache_entry_t *check_entry = chirouter_arp_cache_lookup(ctx, &iphdr->src);
+        // if (iphdr_ttl == 1)
+        // {
+        //     return icmp_handler(ctx, frame, ICMPTYPE_TIME_EXCEEDED, ICMPCODE_NA);
+        // }
 
         // check protocol
         if (iphdr_protocol == IPPROTO_ICMP)
@@ -294,7 +334,6 @@ int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
         {
             return icmp_handler(ctx, frame, ICMPTYPE_DEST_UNREACHABLE, ICMPCODE_DEST_PROTOCOL_UNREACHABLE);
         }
-
     } else {
         chilog(DEBUG, "123 Checking equality condition - on diff interface in subnet?");
         // check if the frame is for another host, either in the same subnet or not:
@@ -458,6 +497,8 @@ int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
                         chilog(DEBUG, "ARP entry not found in cache. Making new request.");
                         //pthread_mutex_lock(&ctx->lock_arp);
                         chirouter_arp_pending_req_add(ctx, &ip_to_lookup, largest_prefix_entry.interface);
+                        // chilog the ip to lookup
+                        chilog(INFO, "(59 masterclasses from router) IP to lookup: %s", inet_ntoa(ip_to_lookup));
                     
 
                         chirouter_pending_arp_req_t *pending_req_reset = chirouter_arp_pending_req_lookup(ctx, &ip_to_lookup);
@@ -479,19 +520,32 @@ int ip_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
                 }
                 else
                 {
-                    chilog(DEBUG, "ARP entry found in cache. Forwarding frame to gateway");
+                    chilog(DEBUG, "ARP entry found in cache. Forwarding frame to correct spot.");
+
                     // decrement the TTL of the IP datagram by one, recompute the IP header checksum, and forward the frame
                     iphdr->ttl -= 1;
                     iphdr->cksum = 0;
                     iphdr->cksum = cksum((void *)iphdr, iphdr_len);
-                    // set the source and dest for the frame based on the entry
-
-                    chilog(DEBUG, "Forwarding frame to gateway");
-                    chirouter_interface_t *out_interface = largest_prefix_entry.interface;
-                    ethhdr_t *out_ethhdr = (ethhdr_t *)frame->raw;
-                    memcpy(out_ethhdr->src, out_interface->mac, 6);
-                    memcpy(out_ethhdr->dst, entry->mac, 6);
-                    chirouter_send_frame(ctx, out_interface, frame->raw, frame->length);
+                    // check if ttl is 1
+                    if (iphdr->ttl == 1)
+                    {
+                        chilog(DEBUG, "54321  TTL is 1. Sending ICMP TIME EXCEEDED");
+                        chilog(DEBUG, "FLOOPY GOOPY FLOOPY GOOPY");
+                        chilog(DEBUG, "FLOOPY GOOPY FLOOPY GOOPY");
+                        chilog(DEBUG, "FLOOPY GOOPY FLOOPY GOOPY");
+                        chilog(DEBUG, "FLOOPY GOOPY FLOOPY GOOPY");
+                        chilog(DEBUG, "FLOOPY GOOPY FLOOPY GOOPY");
+                        icmp_handler(ctx, frame, ICMPTYPE_TIME_EXCEEDED, ICMPCODE_NA);
+                    }
+                    else
+                    {
+                        chilog(DEBUG, "Forwarding frame to gateway");
+                        chirouter_interface_t *out_interface = largest_prefix_entry.interface;
+                        ethhdr_t *out_ethhdr = (ethhdr_t *)frame->raw;
+                        memcpy(out_ethhdr->src, out_interface->mac, 6);
+                        memcpy(out_ethhdr->dst, entry->mac, 6);
+                        chirouter_send_frame(ctx, out_interface, frame->raw, frame->length);
+                    }
                 }
                 pthread_mutex_unlock(&ctx->lock_arp); // potentially remove later
             }
@@ -668,7 +722,8 @@ int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_typ
         send_ethhdr->type = htons(ETHERTYPE_IP);
         memcpy(send_ethhdr->src, frame->in_interface->mac, 6);
         memcpy(send_ethhdr->dst, income_ethhdr->src , 6);
-
+        chilog(INFO, "913: Send src: %02x:%02x:%02x:%02x:%02x:%02x", send_ethhdr->src[0], send_ethhdr->src[1], send_ethhdr->src[2], send_ethhdr->src[3], send_ethhdr->src[4], send_ethhdr->src[5]);
+        chilog(INFO, "913: Send dst: %02x:%02x:%02x:%02x:%02x:%02x", send_ethhdr->dst[0], send_ethhdr->dst[1], send_ethhdr->dst[2], send_ethhdr->dst[3], send_ethhdr->dst[4], send_ethhdr->dst[5]);
 
         // Step 4: fill in iphdr
         send_iphdr->version = VERSION;
@@ -680,7 +735,7 @@ int icmp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame, uint8_t icmp_typ
         send_iphdr->ttl = TTL; // default value
         send_iphdr->proto = IPPROTO_ICMP;
         send_iphdr->cksum = 0;
-        send_iphdr->src = income_iphdr->dst;
+        send_iphdr->src = frame->in_interface->ip.s_addr;
         send_iphdr->dst = income_iphdr->src;
         send_iphdr->cksum = cksum((void *)send_iphdr, sizeof(iphdr_t));
 
