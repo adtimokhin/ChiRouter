@@ -208,15 +208,33 @@ int arp_handler(chirouter_ctx_t *ctx, ethernet_frame_t *frame)
                 chilog(DEBUG, "Forwarding withheld frame!!");
                 // set the frames source and dest mac addresses
                 ethhdr_t *withheld_ethhdr = (ethhdr_t *)withheld_frame->frame->raw;
-                memcpy(withheld_ethhdr->src, frame->in_interface->mac, 6); // maybe change this
-                //memcpy(withheld_ethhdr->src, arp->sha, 6);
-                memcpy(withheld_ethhdr->dst, arp->sha, 6);
-                // chilog the src and dst
-                chilog(INFO, "Withheld src: %02x:%02x:%02x:%02x:%02x:%02x", withheld_ethhdr->src[0], withheld_ethhdr->src[1], withheld_ethhdr->src[2], withheld_ethhdr->src[3], withheld_ethhdr->src[4], withheld_ethhdr->src[5]);
-                chilog(INFO, "Withheld dst: %02x:%02x:%02x:%02x:%02x:%02x", withheld_ethhdr->dst[0], withheld_ethhdr->dst[1], withheld_ethhdr->dst[2], withheld_ethhdr->dst[3], withheld_ethhdr->dst[4], withheld_ethhdr->dst[5]);
+                iphdr_t *withheld_iphdr = (iphdr_t *)(withheld_frame->frame->raw + sizeof(ethhdr_t));
 
-                // send the frame
-                chirouter_send_frame(ctx, pending_req->out_interface, withheld_frame->frame->raw, withheld_frame->frame->length);
+                uint8_t withheld_iphdr_ttl = withheld_iphdr->ttl;
+                if(withheld_iphdr_ttl == 1)
+                {
+                     icmp_handler(ctx, withheld_frame->frame, ICMPTYPE_TIME_EXCEEDED, ICMPCODE_NA);
+                }else
+                {
+
+                    // Decrementing the TTL
+
+                    withheld_iphdr->ttl -= 1;
+
+                    // Recomputing the checksum
+                    withheld_iphdr->cksum = 0;
+                    withheld_iphdr->cksum = cksum((void *)withheld_iphdr, withheld_iphdr->ihl * 4);
+
+                    memcpy(withheld_ethhdr->src, pending_req->out_interface->mac, 6);
+                    memcpy(withheld_ethhdr->dst, arp->sha, 6);
+                    // memcpy(withheld_ethhdr->dst, pending_req->mac, 6);
+                    // chilog the src and dst
+                    chilog(INFO, "Withheld src: %02x:%02x:%02x:%02x:%02x:%02x", withheld_ethhdr->src[0], withheld_ethhdr->src[1], withheld_ethhdr->src[2], withheld_ethhdr->src[3], withheld_ethhdr->src[4], withheld_ethhdr->src[5]);
+                    chilog(INFO, "Withheld dst: %02x:%02x:%02x:%02x:%02x:%02x", withheld_ethhdr->dst[0], withheld_ethhdr->dst[1], withheld_ethhdr->dst[2], withheld_ethhdr->dst[3], withheld_ethhdr->dst[4], withheld_ethhdr->dst[5]);
+
+                    // send the frame
+                    chirouter_send_frame(ctx, pending_req->out_interface, withheld_frame->frame->raw, withheld_frame->frame->length);
+                }
                 withheld_frame = withheld_frame->next;
             }
 
